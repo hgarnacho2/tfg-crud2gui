@@ -32,24 +32,6 @@ import java.util.stream.Collectors;
  * en {@code modules/model/src/main/resources/com/crud2gui/model/}. Se carga una sola vez
  * durante la inicialización de la clase y se reutiliza compilado para cada validación.</p>
  *
- * <p><strong>Flujo de validación típico:</strong></p>
- * <pre>
- * // 1. Incluir el esquema en la petición al LLM
- * String schema = ProjectModelSchema.jsonSchema();
- * String prompt = "Dada esta estructura JSON: " + schema + "...";
- * String llmResponse = llm.send(prompt);
- *
- * // 2. Validar antes de deserializar
- * try {
- *     ProjectModelSchema.validate(llmResponse);
- *     // Ahora es seguro deserializar
- *     ProjectModel model = ModelIO.fromJson(llmResponse);
- * } catch (IOException e) {
- *     // La respuesta no cumple el esquema JSON
- *     System.err.println("Validación fallida: " + e.getMessage());
- * }
- * </pre>
- *
  * <p><strong>Especificación del esquema:</strong></p>
  * <p>El esquema utiliza JSON Schema Draft 7 y define:</p>
  * <ul>
@@ -211,60 +193,6 @@ public final class ProjectModelSchema {
      *   <li>✗ Restricciones de negocio: una clase abstracta debe tener al menos un método abstracto</li>
      *   <li>✗ Lógica de modelo: el atributo {@code manager} contiene un tipo válido</li>
      * </ul>
-     *
-     * <p><strong>Flujo de error en cadena:</strong></p>
-     * <pre>
-     * Respuesta del LLM
-     *   ↓
-     * [1] ProjectModelSchema.validate(String)  ← Errores de formato/estructura
-     *   ↓
-     * [2] ModelIO.fromJson(String)              ← Errores de tipo/valor Java
-     *   ↓
-     * [3] ModelValidator.compare(...)           ← Errores de lógica/semántica
-     * </pre>
-     *
-     * <p><strong>Ejemplo de respuesta válida:</strong></p>
-     * <pre>
-     * {
-     *   "schemaVersion": "1.0",
-     *   "types": [{
-     *     "id": "Usuario",
-     *     "kind": "CLASS",
-     *     "visibility": "PUBLIC",
-     *     "modifiers": [],
-     *     "fields": [],
-     *     "methods": [],
-     *     "constructors": []
-     *   }],
-     *   "relationships": [],
-     *   "manager": {"id": "Usuario"},
-     *   "analysis": {"confidence": "HIGH", "reasons": []}
-     * }
-     * // Pasa validación ✓
-     * </pre>
-     *
-     * <p><strong>Ejemplos de errores detectados:</strong></p>
-     * <pre>
-     * // ERROR 1: Falta propiedad requerida
-     * {"types": [...], ...}  // Falta 'schemaVersion'
-     * → IOException: ...no tiene la propiedad 'schemaVersion'...
-     *
-     * // ERROR 2: Tipo incorrecto
-     * {"schemaVersion": true, ...}  // debería ser string
-     * → IOException: ...boolean value found, but a string is required...
-     *
-     * // ERROR 3: Array vacío donde se requiere al menos uno
-     * {"types": [], ...}
-     * → IOException: ...array is empty but a minimum length of 1 is required...
-     *
-     * // ERROR 4: Valor de enumeración inválido
-     * {"visibility": "INVALID", ...}
-     * → IOException: ...does not have a value in the enumeration...
-     *
-     * // ERROR 5: Propiedad desconocida en raíz
-     * {..., "unknown": "value"}
-     * → IOException: ...is not valid under any of the given schemas...
-     * </pre>
      *
      * @param json cadena que contiene presuntamente un objeto JSON conforme al esquema
      *             ProjectModel 1.0
