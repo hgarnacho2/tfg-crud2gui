@@ -1385,6 +1385,129 @@ En CRUD2GUI, el archivo `project-model-v1.schema.json` define:
 
 Si el JSON cumple el esquema, `validate()` finaliza sin excepciones. Si incumple alguna restricción, `validate()` lanza una `IOException` con los detalles de validación (qué regla falló, en qué propiedad, etc.).
 
+**ProjectModelSchema: validación exhaustiva de conformidad del JSON.** La clase `ProjectModelSchema` es una utilidad que encapsula la validación de conformidad JSON y la provisión del esquema canónico. Sus métodos principales son:
+
+- `jsonSchema()`: Devuelve el contenido del archivo `project-model-v1.schema.json` como cadena UTF-8. Este esquema se incluye típicamente en prompts a LLMs para indicarles qué formato debe devolver.
+- `validate(String json)`: Valida que el contenido JSON cumple todas las restricciones del esquema Draft 7, sin deserializarlo. Lanza `IOException` si hay incumplimiento.
+- `loadSchema()`: Carga y compila el esquema una única vez (inicializador estático) para reutilizarlo en todas las validaciones posteriores, optimizando rendimiento.
+
+**Flujo de validación en cadena de tres capas.** La arquitectura de validación separa responsabilidades en tres fases:
+
+```
+FASE 1: Formato y Estructura (ProjectModelSchema.validate)
+  ↓
+  Detecta: JSON inválido, tipos incorrectos, campos faltantes, 
+           valores enum inválidos, restricciones incumplidas
+  ↓
+FASE 2: Conversión de Tipos (ModelIO.fromJson con Jackson)
+  ↓
+  Detecta: Valores que no se pueden convertir a tipos Java,
+           fechas malformadas, números fuera de rango, etc.
+  ↓
+FASE 3: Lógica Semántica (ModelValidator.compare)
+  ↓
+  Detecta: Referencias cruzadas inválidas (ej: type.id no existe en types),
+           inconsistencias entre tipos esperados y actuales,
+           restricciones de negocio (ej: relación from→to no válida)
+```
+
+**¿Qué SÍ valida ProjectModelSchema?** La validación del esquema comprueba:
+
+1. **Sintaxis JSON**: que la cadena contiene JSON bien formado (paréntesis, comillas, comas correctas)
+2. **Estructura de objeto**: que el raíz del JSON es un objeto, no un array, null ni valor primitivo
+3. **Campos obligatorios**: presencia de las 5 claves requeridas en la raíz: `schemaVersion`, `types`, `relationships`, `manager`, `analysis`
+4. **Tipos de datos JSON**: 
+   - `schemaVersion`: string (no número, no null)
+   - `types`: array (no string, no object)
+   - `relationships`: array
+   - `manager`: object con propiedad `id` de tipo string
+   - etc.
+5. **Restricciones de longitud y tamaño**:
+   - `schemaVersion`: string no vacío
+   - `types`: array con al menos 1 elemento
+   - `id` de un tipo: string no vacío
+   - etc.
+6. **Valores enumerados válidos**:
+   - `kind`: solo CLASS, INTERFACE, ENUM
+   - `visibility`: solo PUBLIC, PROTECTED, PACKAGE, PRIVATE
+   - `confidence` (en analysis): solo HIGH, MEDIUM, LOW
+   - `modifiers`: solo ABSTRACT, STATIC, FINAL
+7. **Claves desconocidas**: rechaza propiedades adicionales en la raíz (ej: `{"unknown": ...}` causa validación fallida)
+8. **Estructuras anidadas**: aplica recursivamente las mismas reglas a TypeInfo, FieldInfo, MethodInfo, ParameterInfo, TypeRef, etc.
+
+**¿Qué NO valida ProjectModelSchema?** La validación del esquema **deliberadamente NO** comprueba:
+
+1. **Referencias semánticas**: que el `id` referenciado en un `TypeRef` existe realmente en la colección `types`
+2. **Consistencia de relaciones**: que el `from` y `to` de una `Relationship` son tipos válidos presentes en `types`
+3. **Restricciones de negocio**: que una clase abstracta debe tener al menos un método abstracto, que una interfaz debe tener al menos un método abstracto, etc.
+4. **Lógica del modelo**: que la clase designada en `manager` es compatible con los métodos del flujo esperado
+5. **Propiedades en objetos anidados**: Jackson está configurado con `additionalProperties: false` en la raíz, pero dentro de objetos anidados permite propiedades desconocidas (Yaml: adicional permisividad para facilitar extensiones futuras)
+
+Estas validaciones más profundas son responsabilidad de `ModelValidator` al comparar el modelo esperado con el obtenido.
+
+**Ejemplos de mensajes de error de validación.** Cuando `ProjectModelSchema.validate(json)` detecta un incumplimiento, lanza `IOException` con un mensaje que detalla todos los errores encontrados. Ejemplos reales:
+
+```
+Ejemplo 1: Falta campo requerido
+Entrada JSON: {"types": [{...}], "relationships": [], ...}  // Falta 'schemaVersion'
+Excepción:
+  El JSON no cumple el esquema ProjectModel 1.0:
+  $['schemaVersion']: is missing but it is required
+
+Ejemplo 2: Tipo de datos incorrecto
+Entrada JSON: {"schemaVersion": true, "types": [...], ...}  // true es boolean, no string
+Excepción:
+  El JSON no cumple el esquema ProjectModel 1.0:
+  $['schemaVersion']: boolean value found, but a string is required
+
+Ejemplo 3: Array vacío donde se requiere mínimo
+Entrada JSON: {"schemaVersion": "1.0", "types": [], ...}  // array vacío pero requiere minItems: 1
+Excepción:
+  El JSON no cumple el esquema ProjectModel 1.0:
+  $['types']: array is empty but a minimum length of 1 is required
+
+Ejemplo 4: Valor no en enumeración
+Entrada JSON: {"types": [{"kind": "RECORD", ...}], ...}  // RECORD no está en [CLASS, INTERFACE, ENUM]
+Excepción:
+  El JSON no cumple el esquema ProjectModel 1.0:
+  $.types[0]['kind']: does not have a value in the enumeration [CLASS, INTERFACE, ENUM]
+
+Ejemplo 5: Propiedad desconocida en raíz
+Entrada JSON: {..., "unknownField": "value"}
+Excepción:
+  El JSON no cumple el esquema ProjectModel 1.0:
+  $: is not valid under any of the given schemas
+
+Ejemplo 6: Campo anidado con tipo incorrecto
+Entrada JSON: {"types": [{"fields": [{"type": 123}]}], ...}  // type debe ser TypeRef object, no number
+Excepción:
+  El JSON no cumple el esquema ProjectModel 1.0:
+  $.types[0].fields[0]['type']: integer value found, but an object is required
+
+Ejemplo 7: Multiple errores simultáneos
+Entrada JSON: {"types": [], "visibility": "INVALID"}  // array vacío + visibilidad no es enum válido + no raíz válida
+Excepción:
+  El JSON no cumple el esquema ProjectModel 1.0:
+  $['types']: array is empty but a minimum length of 1 is required; 
+  $['visibility']: does not have a value in the enumeration [PUBLIC, PROTECTED, PACKAGE, PRIVATE];
+  $ is not valid under any of the given schemas
+```
+
+**Integración en flujos de entrada y salida.** `ProjectModelSchema` se utiliza en dos puntos críticos:
+
+1. **Entrada (flujo LLM)**: Cuando el docente solicita inferencia de modelo desde un enunciado:
+   - `ProjectModelSchema.jsonSchema()` incluye el esquema en el prompt enviado al LLM
+   - Después de recibir la respuesta, `ProjectModelSchema.validate(response)` valida el JSON antes de deserializarlo
+   - Solo si pasa validación, `ModelIO.fromJson()` convierte el JSON a `ProjectModel`
+
+2. **Salida (flujo de guardado)**: Cuando se guarda un modelo inferido o extraído:
+   - `ModelIO.toJson(model)` serializa el `ProjectModel` a JSON
+   - `ProjectModelSchema.validate(json)` valida el JSON producido
+   - Solo si pasa validación, se devuelve el JSON y se guarda en archivo
+   - Si falla, se lanza `IOException` y el archivo nunca se guarda
+
+Esta validación garantiza que todos los `ProjectModel` persistidos en disco cumplen el contrato del esquema versión 1.0.
+
 **Responsabilidades y flujo de control:** `toJson()` propaga cualquier `IOException` que lance `validate()`. Esto significa que `ModelIO.toJson()` solo devuelve el JSON si la validación termina correctamente; si falla, lanza la excepción hacia quien la invoca. El archivo **nunca se guarda** si la validación incumple el esquema, impidiendo que se persista un JSON inválido.
 
 Jackson se ocupa de la conversión de objetos a JSON; la validación de estructura y restricciones corresponde al JSON Schema y `ProjectModelSchema`, no al mapper.
