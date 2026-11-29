@@ -11,7 +11,7 @@ package com.crud2gui.model;
  *
  * <p><strong>Estructura de una relación:</strong></p>
  * <ul>
- *   <li><strong>Origen y destino:</strong> dos identificadores de tipos, {@code from} y {@code to}</li>
+ *   <li><strong>Origen y destino:</strong> dos identificadores de tipos (normalmente clases), {@code from} y {@code to}</li>
  *   <li><strong>Tipo:</strong> la semántica de la conexión ({@code EXTENDS}, {@code IMPLEMENTS}, {@code ASSOCIATED}, etc.)</li>
  *   <li><strong>Atributo intermediario:</strong> el campo Java que origina la asociación (ej: un atributo de tipo Person en Empresa)</li>
  *   <li><strong>Multiplicidad:</strong> cuántas instancias pueden participar (ej: {@code 0..1} en un extremo de una asociación)</li>
@@ -21,11 +21,11 @@ package com.crud2gui.model;
  *
  * <p><strong>Tipos de relación ({@link RelationKind}):</strong></p>
  * <ul>
- *   <li>{@code EXTENDS}: herencia de clase (Coche extends Vehículo)</li>
- *   <li>{@code IMPLEMENTS}: implementación de interfaz (ArrayList implements List)</li>
- *   <li>{@code ASSOCIATED}: asociación simple (Empresa tiene Empleado; relación débil)</li>
+ *   <li>{@code INHERITANCE}: herencia de clase (Coche extends Vehículo)</li>
+ *   <li>{@code REALIZATION}: implementación de interfaz (ArrayList implements List)</li>
+ *   <li>{@code ASSOCIATION}: asociación simple (Empresa tiene Empleado; relación débil, sin ciclo de vida compartido)</li>
  *   <li>{@code AGGREGATION}: agregación (Departamento agrupa Empleado; relación de propiedad compartida)</li>
- *   <li>{@code COMPOSITION}: composición (Casa contiene Habitación; relación de ciclo de vida)</li>
+ *   <li>{@code COMPOSITION}: composición (Casa contiene Habitación; relación de ciclo de vida, el todo crea y destruye las partes)</li>
  * </ul>
  *
  * <p><strong>Ejemplo de relaciones en un modelo de personas y empresas:</strong></p>
@@ -35,13 +35,13 @@ package com.crud2gui.model;
  * 
  * // Clase: Empresa, con atributo que asocia
  * class Empresa {
- *   private Person gerente;              // ← origen de relación ASSOCIATED
+ *   private Person gerente;              // ← origen de relación ASSOCIATION
  *   private List&lt;Person&gt; empleados;    // ← origen de relación AGGREGATION
  * }
  * 
  * // Relación inferida por el analizador:
  * new Relation(
- *   ASSOCIATED,              // kind: Empresa se asocia con Person
+ *   ASSOCIATION,             // kind: Empresa se asocia con Person
  *   "Empresa",               // from: origen
  *   "Person",                // to: destino
  *   "gerente",               // via: el atributo que crea la asociación
@@ -54,17 +54,18 @@ package com.crud2gui.model;
  * <p><strong>Propósito en el análisis estático:</strong></p>
  * Las relaciones se calculan después de haber extraído todos los tipos. El análisis identifica:
  * <ul>
- *   <li><strong>Herencia/implementación:</strong> mediante la inspección del AST ({@code extends}, {@code implements})</li>
- *   <li><strong>Asociaciones:</strong> mediante el análisis de atributos (el tipo de un campo define el destino)</li>
+ *   <li><strong>Herencia/implementación:</strong> mediante la inspección del AST ({@code extends}, {@code implements}) → {@code INHERITANCE} o {@code REALIZATION}</li>
+ *   <li><strong>Asociaciones:</strong> mediante el análisis de atributos (el tipo de un campo define el destino) → {@code ASSOCIATION}, {@code AGGREGATION} o {@code COMPOSITION}</li>
  *   <li><strong>Multiplicidad:</strong> detectando si el atributo es un {@code List}, {@code Set}, array, etc., versus un tipo simple</li>
  *   <li><strong>Confianza:</strong> basada en si la información es explícita (ej: tipo declarado) o inferida (ej: nombre de variable)</li>
  * </ul>
  *
  * <p><strong>Significado de {@code via}:</strong></p>
- * Para herencia ({@code EXTENDS}) e implementación ({@code IMPLEMENTS}), el campo {@code via} es {@code null}
- * porque la relación no tiene un intermediario. Para asociaciones, agregación y composición, {@code via} contiene
- * el nombre del atributo Java que origina la relación (ej: {@code "gerente"}, {@code "empleados"}).
- * Este información es útil para vincular la relación con el atributo correspondiente en {@link TypeInfo}.
+ * Para herencia ({@code INHERITANCE}) e implementación ({@code REALIZATION}), el campo {@code via} es {@code null}
+ * porque la relación no tiene un intermediario. Para asociaciones ({@code ASSOCIATION}), agregación ({@code AGGREGATION})
+ * y composición ({@code COMPOSITION}), {@code via} contiene el nombre del atributo Java que origina la relación
+ * (ej: {@code "gerente"}, {@code "empleados"}). Esta información es útil para vincular la relación con el atributo
+ * correspondiente en {@link TypeInfo}.
  *
  * <p><strong>Significado de {@code multiplicity}:</strong></p>
  * La multiplicidad describe cuántas instancias del tipo destino pueden asociarse con una instancia del tipo origen.
@@ -98,8 +99,8 @@ package com.crud2gui.model;
  * Todos sus campos son accesibles mediante getters generados automáticamente por el record.
  * Para inspeccionar o modificar una relación, es necesario crear una instancia nueva (patrón inmutable).
  *
- * @param kind         {@link RelationKind} que especifica la semántica: {@code EXTENDS} (herencia),
- *                     {@code IMPLEMENTS} (interfaz), {@code ASSOCIATED} (asociación),
+ * @param kind         {@link RelationKind} que especifica la semántica: {@code INHERITANCE} (herencia),
+ *                     {@code REALIZATION} (interfaz), {@code ASSOCIATION} (asociación),
  *                     {@code AGGREGATION} (agregación), {@code COMPOSITION} (composición)
  * @param from         identificador simple del tipo origen (ej: {@code "Empresa"}). Debe coincidir
  *                     con el {@code id} de algún {@link TypeInfo} en el modelo
@@ -107,9 +108,9 @@ package com.crud2gui.model;
  *                     con el {@code id} de algún {@link TypeInfo} en el modelo o ser un tipo
  *                     predefinido (ej: {@code "Object"})
  * @param via          nombre del atributo Java que origina la relación (ej: {@code "gerente"},
- *                     {@code "empleados"}). Solo tiene sentido para {@code ASSOCIATED},
- *                     {@code AGGREGATION} y {@code COMPOSITION}. Es {@code null} para {@code EXTENDS}
- *                     e {@code IMPLEMENTS} porque la herencia no tiene atributo intermediario
+ *                     {@code "empleados"}). Solo tiene sentido para {@code ASSOCIATION},
+ *                     {@code AGGREGATION} y {@code COMPOSITION}. Es {@code null} para {@code INHERITANCE}
+ *                     e {@code REALIZATION} porque la herencia no tiene atributo intermediario
  * @param multiplicity cadena que indica la multiplicidad en el extremo destino según UML
  *                     (ej: {@code "1"}, {@code "0..1"}, {@code "0..*"}). Es {@code null} cuando
  *                     no aplica (herencia, implementación). Se deduce del tipo del atributo:
