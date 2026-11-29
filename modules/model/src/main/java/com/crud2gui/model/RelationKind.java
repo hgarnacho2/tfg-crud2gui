@@ -31,10 +31,10 @@ package com.crud2gui.model;
  * → Relación: Equipo AGGREGATION Jugador
  *
  * // 5. ASSOCIATION: Asociación (referencia sin relación "contiene")
- * class Persona {
- *   private Pasaporte pasaporte;        // ← Persona solo REFERENCIA Pasaporte
- * }                                      // ← No es "Persona contiene Pasaporte"
- * → Relación: Persona ASSOCIATION Pasaporte
+ * class Empleado {
+ *   private Departamento departamento;  // ← Empleado REFERENCIA Departamento
+ * }                                      // ← No es "Empleado contiene Departamento"
+ * → Relación: Empleado ASSOCIATION Departamento
  * </pre>
  *
  * <p><strong>Diferencia clave: AGGREGATION vs ASSOCIATION</strong></p>
@@ -51,8 +51,8 @@ package com.crud2gui.model;
  *   <li><strong>ASSOCIATION (Solo referencia, sin "contención"):</strong>
  *       <ul>
  *         <li>Semántica: "El OBJETO REFERENCIA otro OBJETO" (como dos cosas independientes)</li>
- *         <li>Ejemplo: Persona REFERENCIA Pasaporte (dos entidades separadas, no una "unidad")</li>
- *         <li>Lógica: "Persona" y "Pasaporte" son completamente independientes (Persona es una cosa, Pasaporte es otra)</li>
+ *         <li>Ejemplo: Empleado REFERENCIA Departamento (dos entidades separadas, no una "unidad")</li>
+ *         <li>Lógica: "Empleado" y "Departamento" son completamente independientes (Empleado es una persona, Departamento es una unidad organizativa)</li>
  *         <li>Símbolo UML: ─ (línea simple)</li>
  *       </ul>
  *   </li>
@@ -61,7 +61,7 @@ package com.crud2gui.model;
  * <p><strong>Regla práctica para distinguirlas:</strong></p>
  * <ul>
  *   <li>¿Puedes decir "El TODO CONTIENE las PARTES"? → AGGREGATION (Equipo contiene Jugadores)</li>
- *   <li>¿Es solo una referencia de un objeto a otro sin relación "contiene"? → ASSOCIATION (Persona tiene Pasaporte)</li>
+ *   <li>¿Es solo una referencia de un objeto a otro sin relación "contiene"? → ASSOCIATION (Empleado trabaja en Departamento)</li>
  * </ul>
  *
  * <p><strong>Comparativa de las 5 relaciones:</strong></p>
@@ -70,7 +70,7 @@ package com.crud2gui.model;
  * REALIZATION:   ArrayList implements List     → IMPLEMENTA
  * COMPOSITION:   Casa tiene Habitaciones       → CONTIENE y CONTROLA ciclo de vida
  * AGGREGATION:   Equipo tiene Jugadores        → CONTIENE pero NO controla ciclo de vida
- * ASSOCIATION:   Persona tiene Pasaporte       → REFERENCIA (sin semántica de "contiene")
+ * ASSOCIATION:   Empleado trabaja en Departamento → REFERENCIA (sin semántica de "contiene")
  * </pre>
  */
 public enum RelationKind {
