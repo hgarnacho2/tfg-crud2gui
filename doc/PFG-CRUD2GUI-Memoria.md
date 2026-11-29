@@ -1512,6 +1512,91 @@ Esta validación garantiza que todos los `ProjectModel` persistidos en disco cum
 
 Jackson se ocupa de la conversión de objetos a JSON; la validación de estructura y restricciones corresponde al JSON Schema y `ProjectModelSchema`, no al mapper.
 
+**Flujo de validación en cadena (3 capas).** El procesamiento de un modelo atraviesa tres capas de validación, cada una responsable de detectar problemas en su nivel:
+
+```
+Respuesta del LLM (texto JSON)
+        ↓
+[1] ProjectModelSchema.validate(String)  ← Detecta errores de FORMATO/ESTRUCTURA
+        ↓ (si pasa)
+[2] ModelIO.fromJson(String)              ← Detecta errores de TIPO/VALOR Java
+        ↓ (si pasa)
+[3] ModelValidator.compare(...)           ← Detecta errores de LÓGICA/SEMÁNTICA
+        ↓ (si pasa)
+Modelo listo para usar
+```
+
+**Fase 1: Formato y Estructura (ProjectModelSchema.validate)**
+- Detecta: JSON inválido, tipos incorrectos, campos faltantes, valores enum inválidos, restricciones incumplidas
+- Lanza: `IOException` con detalles de cada incumplimiento
+- No valida: si los IDs referenciados existen, si las relaciones son consistentes, lógica de negocio
+
+**Fase 2: Conversión de Tipos (ModelIO.fromJson con Jackson)**
+- Detecta: Valores que no se pueden convertir a tipos Java, fechas malformadas, números fuera de rango
+- Lanza: `JsonMappingException` si Jackson no puede deserializar
+- No valida: si el JSON cumple el esquema (eso ya lo validó la fase 1), lógica semántica
+
+**Fase 3: Lógica Semántica (ModelValidator.compare)**
+- Detecta: Referencias cruzadas inválidas (ej: type.id no existe en types), inconsistencias entre tipos esperados y actuales, restricciones de negocio (ej: relación from→to no válida)
+- Lanza: `ValidationException` si el modelo no cumple las reglas de negocio
+- No valida: formato JSON (eso ya lo validaron las fases 1 y 2)
+
+Este diseño de tres capas separa responsabilidades: formato (esquema), tipos (Jackson) y lógica (validador semántico). Un error en cualquier capa se detecta y se comunica al usuario sin intentar procesar más.
+
+**Ejemplo práctico del flujo.** Supongamos que el LLM devuelve este JSON (intencionalmente erróneo en cada fase):
+
+```json
+{
+  "schemaVersion": "1.0",
+  "types": [{
+    "id": "Usuario",
+    "kind": "CLASS",
+    "visibility": "PUBLIC",
+    "modifiers": [],
+    "fields": [],
+    "methods": [],
+    "constructors": []
+  }],
+  "relationships": [{
+    "id": "rel1",
+    "kind": "EXTENDS",
+    "from": "Usuario",
+    "to": "NonExistentClass"
+  }],
+  "manager": {"id": "Usuario"},
+  "analysis": {"confidence": "HIGH", "reasons": []}
+}
+```
+
+Este JSON pasa las fases 1 y 2 (formato correcto, tipos Jackson válidos), pero falla en fase 3 porque `NonExistentClass` no existe en `types`. `ModelValidator.compare()` detecta esta inconsistencia y lanza una excepción indicando que la relación referencia un tipo inexistente.
+
+Por el contrario, si el LLM devuelve:
+
+```json
+{
+  "schemaVersion": "1.0",
+  "types": [],  // Array vacío, falta 'Usuario'
+  ...
+}
+```
+
+Falla en **fase 1** (antes de intentar deserializar) porque el esquema requiere `minItems: 1` en `types`. `ProjectModelSchema.validate()` lanza `IOException` indicando "array is empty but a minimum length of 1 is required".
+
+Y si devuelve:
+
+```json
+{
+  "schemaVersion": "1.0",
+  "types": [{
+    ...
+    "fields": [{"type": 123}]  // Tipo incorrecto: number en lugar de TypeRef object
+  }],
+  ...
+}
+```
+
+Falla en **fase 2** cuando Jackson intenta deserializar el campo `type` como `TypeRef` (un objeto) pero encuentra un número. Jackson lanza `JsonMappingException`.
+
 Para la operación inversa, `ModelIO.read()` y `ModelIO.fromJson()` usan `ObjectMapper.readValue(...)` para crear el modelo Java a partir del contenido JSON y comprobar la compatibilidad de la versión mayor de `schemaVersion`. En el flujo de respuesta del LLM, la aplicación valida además el JSON con `ProjectModelSchema` antes de deserializarlo. Así, la conversión y la validación son responsabilidades separadas.
 
 **Gestión de versiones del esquema.** Cada `ProjectModel` declarado en JSON incluye un campo `schemaVersion` que registra el formato utilizado al serializarlo. La aplicación usa una **estrategia de compatibilidad por versión mayor**: solo se rechaza un JSON si su versión mayor difiere de la versión actual. Esto permite cambios menores sin romper compatibilidad hacia atrás, ya que las versiones antiguas pueden ignorar los campos nuevos introducidos en versiones futuras.
