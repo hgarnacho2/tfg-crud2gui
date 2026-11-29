@@ -21,8 +21,8 @@ package com.crud2gui.model;
  *
  * <p><strong>Tipos de relación ({@link RelationKind}):</strong></p>
  * <ul>
- *   <li>{@code INHERITANCE}: herencia de clase (Coche extends Vehículo)</li>
- *   <li>{@code REALIZATION}: implementación de interfaz (ArrayList implements List)</li>
+ *   <li>{@code INHERITANCE}: herencia de clase ({@code extends} en Java)</li>
+ *   <li>{@code REALIZATION}: implementación de interfaz ({@code implements} en Java; llamado "realización" en UML)</li>
  *   <li>{@code ASSOCIATION}: asociación simple (Empresa tiene Empleado; relación débil, sin ciclo de vida compartido)</li>
  *   <li>{@code AGGREGATION}: agregación (Departamento agrupa Empleado; relación de propiedad compartida)</li>
  *   <li>{@code COMPOSITION}: composición (Casa contiene Habitación; relación de ciclo de vida, el todo crea y destruye las partes)</li>
