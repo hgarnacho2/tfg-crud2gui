@@ -5,14 +5,14 @@ package com.crud2gui.model;
  * Arista del grafo de tipos
  * ==================================
  * 
- * Representa una relación estructural entre dos tipos del proyecto. Las relaciones son la información
+ * Representa una relación entre dos tipos del proyecto. Las relaciones son la información
  * secundaria del modelo: mientras que {@link TypeInfo} representa los nodos (clases, interfaces, enumeraciones),
  * {@code Relation} representa las aristas (herencia, implementación, asociación, agregación, composición).
  *
  * <p><strong>Estructura de una relación:</strong></p>
  * <ul>
  *   <li><strong>Origen y destino:</strong> dos identificadores de tipos (normalmente clases), {@code from} y {@code to}</li>
- *   <li><strong>Tipo:</strong> la semántica de la conexión ({@code EXTENDS}, {@code IMPLEMENTS}, {@code ASSOCIATED}, etc.)</li>
+ *   <li><strong>Tipo:</strong> la semántica de la conexión ({@code INHERITANCE}, {@code REALIZATION}, {@code ASSOCIATION}, {@code AGGREGATION}, {@code COMPOSITION})</li>
  *   <li><strong>Atributo intermediario:</strong> el campo Java que origina la asociación (ej: un atributo de tipo Person en Empresa)</li>
  *   <li><strong>Multiplicidad:</strong> cuántas instancias pueden participar (ej: {@code 0..1} en un extremo de una asociación)</li>
  *   <li><strong>Confianza:</strong> grado de certidumbre en la clasificación de la relación (HIGH, MEDIUM, LOW)</li>
