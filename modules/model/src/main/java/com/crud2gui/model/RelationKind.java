@@ -4,18 +4,25 @@ package com.crud2gui.model;
  * Tipos de relación entre dos tipos del proyecto, según la semántica UML estricta.
  *
  * <p><strong>Nota importante sobre la dirección de las relaciones:</strong></p>
- * <p>Las relaciones en el modelo son <strong>UNIDIRECCIONALES</strong>: cada {@code Relation} tiene un origen ({@code from})
- * y un destino ({@code to}). Una relación bidireccional en la vida real se representa como <strong>DOS relaciones
- * diferentes en el modelo</strong>:</p>
+ * <p>Las relaciones en el modelo son <strong>ESTRICTAMENTE UNIDIRECCIONALES</strong>. Se generan
+ * <strong>SOLO desde el origen hacia el destino</strong>, basándose en los atributos detectados
+ * en el código. No se generan las relaciones inversas automáticamente.</p>
+ * <p>Ejemplo en la vida real (perspectiva académica):</p>
  * <pre>
- * // En la vida real (bidireccional):
- * Departamento ↔ Empleado
+ * // Código Java:
+ * class Departamento { List&lt;Empleado&gt; empleados; }
+ * class Empleado { Departamento departamento; }
  * 
- * // En el modelo CRUD2GUI (dos relaciones unidireccionales):
+ * // Relaciones generadas por el analizador (SOLO UNA dirección por atributo):
  * - Relation(AGGREGATION, "Departamento", "Empleado", "empleados", ...)
  * - Relation(ASSOCIATION, "Empleado", "Departamento", "departamento", ...)
  * 
- * El analizador infiere AMBAS direcciones y crea DOS Relation objects.
+ * El analizador genera una relación POR CADA ATRIBUTO que referencia otro tipo.
+ * Si Departamento tiene atributo 'empleados' → genera relación Departamento→Empleado.
+ * Si Empleado tiene atributo 'departamento' → genera relación Empleado→Departamento.
+ * 
+ * El hecho de que haya relaciones en AMBAS direcciones es COINCIDENCIA del código,
+ * no automático: depende de que AMBOS tipos tengan atributos hacia el otro.
  * </pre>
  *
  * <p><strong>Ejemplos muy simples de cada tipo de relación:</strong></p>
@@ -52,13 +59,14 @@ package com.crud2gui.model;
  *
  * <p><strong>Diferencia clave: AGGREGATION vs ASSOCIATION</strong></p>
  * <p>Ambas permiten que la parte exista sin el todo, pero con semánticas diferentes.
- * Recuerda: las relaciones son UNIDIRECCIONALES. Una bidireccional se modela como DOS relaciones
- * con semánticas potencialmente diferentes en cada sentido:</p>
+ * Recuerda: las relaciones son UNIDIRECCIONALES y se generan POR CADA ATRIBUTO:</p>
  * <ul>
  *   <li><strong>AGGREGATION (Contiene, pero débilmente):</strong>
  *       <ul>
  *         <li>Semántica: "El TODO CONTIENE las PARTES"</li>
- *         <li>Ejemplo: Departamento AGGREGATION Empleado (Departamento gestiona Empleados)</li>
+ *         <li>Se genera cuando un tipo tiene un atributo que es una colección ({@code List}, {@code Set}, etc.)</li>
+ *         <li>Ejemplo: Departamento tiene atributo {@code List<Empleado> empleados} 
+ *             → genera Relation(AGGREGATION, "Departamento", "Empleado", "empleados", ...)</li>
  *         <li>Lógica: "Departamento y Empleados" = unidad conceptual</li>
  *         <li>Símbolo UML: ◇ (rombo vacío)</li>
  *       </ul>
@@ -66,7 +74,9 @@ package com.crud2gui.model;
  *   <li><strong>ASSOCIATION (Solo referencia, sin "contención"):</strong>
  *       <ul>
  *         <li>Semántica: "El OBJETO REFERENCIA otro OBJETO"</li>
- *         <li>Ejemplo: Empleado ASSOCIATION Departamento (Empleado solo sabe cuál es su Departamento)</li>
+ *         <li>Se genera cuando un tipo tiene un atributo simple (no colección) a otro tipo</li>
+ *         <li>Ejemplo: Empleado tiene atributo {@code Departamento departamento} 
+ *             → genera Relation(ASSOCIATION, "Empleado", "Departamento", "departamento", ...)</li>
  *         <li>Lógica: Empleado solo referencia, sin gestionar nada</li>
  *         <li>Símbolo UML: ─ (línea simple)</li>
  *       </ul>
@@ -75,23 +85,24 @@ package com.crud2gui.model;
  *
  * <p><strong>Regla práctica para distinguirlas:</strong></p>
  * <ul>
- *   <li>¿Este objeto GESTIONA/CONTIENE una colección del otro? → AGGREGATION</li>
- *   <li>¿Este objeto solo REFERENCIA/APUNTA al otro sin gestionar colecciones? → ASSOCIATION</li>
- *   <li>Nota: Las relaciones bidireccionales se modelan como DOS Relation objects unidireccionales,
- *       cada una con su propia semántica ({@code from} → {@code to})</li>
+ *   <li>¿El atributo es una COLECCIÓN ({@code List}, {@code Set}, array)? → AGGREGATION</li>
+ *   <li>¿El atributo es un TIPO SIMPLE (un solo objeto)? → ASSOCIATION</li>
+ *   <li>Nota: Las relaciones bidireccionales son CASUALIDAD, no automático. Se generan
+ *       solo si AMBOS tipos tienen atributos hacia el otro. Si solo Departamento tiene
+ *       Empleados (pero Empleado no tiene referencia a Departamento), solo habrá UNA relación.</li>
  * </ul>
  *
  * <p><strong>Comparativa de las 5 relaciones:</strong></p>
  * <pre>
- * INHERITANCE:   Coche extends Vehiculo             → ES UN (unidireccional siempre)
- * REALIZATION:   ArrayList implements List          → IMPLEMENTA (unidireccional siempre)
- * COMPOSITION:   Casa has Habitaciones              → CONTIENE y CONTROLA ciclo de vida
- * AGGREGATION:   Departamento has Empleados         → CONTIENE (gestiona colección)
- * ASSOCIATION:   Empleado has Departamento          → REFERENCIA (solo apunta, sin gestión)
+ * INHERITANCE:   Coche extends Vehiculo             → ES UN (unidireccional por herencia)
+ * REALIZATION:   ArrayList implements List          → IMPLEMENTA (unidireccional por interfaz)
+ * COMPOSITION:   Casa has Habitaciones              → CONTIENE y CONTROLA ciclo de vida (atributo colección)
+ * AGGREGATION:   Departamento has Empleados         → CONTIENE (atributo List/Set/Collection)
+ * ASSOCIATION:   Empleado has Departamento          → REFERENCIA (atributo tipo simple)
  * 
- * NOTA: Empleado↔Departamento es bidireccional (dos Relation objects):
- *   - Departamento AGGREGATION Empleado (Departamento → Empleado)
- *   - Empleado ASSOCIATION Departamento (Empleado → Departamento)
+ * NOTA CLAVE: Las relaciones se generan SOLO desde el tipo con atributo hacia el destino.
+ * Si AMBOS tipos tienen atributos hacia el otro, habrá DOS relaciones (una por cada atributo).
+ * Si solo uno tiene atributo, habrá UNA sola relación.
  * </pre>
  */
 public enum RelationKind {
