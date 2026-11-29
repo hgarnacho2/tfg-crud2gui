@@ -6,49 +6,28 @@ import java.util.List;
  * Referencia tipada a una clase, interfaz, enum u otro tipo declarado en Java,
  * incluyendo genéricos y arrays completamente resueltos.
  *
- * <p><strong>Para qué sirve:</strong> Capturar información necesaria para inferir
- * multiplicidad (colecciones → 0..*, Optional → 0..1), resolver genéricos anidados
+ * <p>Captura información necesaria para inferir la multiplicidad 
+ * (colecciones → 0..*, Optional → 0..1), resolver genéricos anidados
  * recursivamente, generar relaciones (solo tipos con {@code projectType=true}), y
  * validar modelos respetando tipos complejos.</p>
  *
  * <p><strong>Diferencia con Relation:</strong> TypeRef es el <strong>dato bruto</strong>
  * ("field has type List&lt;Usuario&gt;"), mientras que Relation es el <strong>análisis</strong>
- * ("Empresa → Usuario via empleados, multiplicity 0..*"). Sin TypeRef, perderías multiplicidad
+ * ("Empresa → Usuario via empleados, multiplicity 0..*"). Sin TypeRef, perderíamos multiplicidad
  * e información de genéricos/arrays.</p>
  *
- * <p><strong>Ejemplos de uso real:</strong></p>
- * <table border="1">
- *   <tr>
- *     <th>Atributo</th>
- *     <th>TypeRef estructura</th>
- *     <th>Multiplicidad</th>
- *     <th>Relación</th>
- *   </tr>
- *   <tr>
- *     <td>{@code private Usuario gerente;}</td>
- *     <td>TypeRef("Usuario", ..., true, [], 0)</td>
- *     <td>1</td>
- *     <td>Empresa → Usuario (ASSOCIATION)</td>
- *   </tr>
- *   <tr>
- *     <td>{@code private List<Usuario> empleados;}</td>
- *     <td>TypeRef("List", ..., false, [Usuario TypeRef], 0)</td>
- *     <td>0..* (detecta List)</td>
- *     <td>Empresa → Usuario (AGGREGATION)</td>
- *   </tr>
- *   <tr>
- *     <td>{@code private Optional<Usuario> director;}</td>
- *     <td>TypeRef("Optional", ..., false, [Usuario TypeRef], 0)</td>
- *     <td>0..1 (detecta Optional)</td>
- *     <td>Empresa → Usuario (ASSOCIATION)</td>
- *   </tr>
- *   <tr>
- *     <td>{@code private Usuario[] junta;}</td>
- *     <td>TypeRef("Usuario", ..., true, [], 1)</td>
- *     <td>0..* (arrayDimensions=1)</td>
- *     <td>Empresa → Usuario (AGGREGATION)</td>
- *   </tr>
- * </table>
+ * <p><strong>Ejemplos de uso real:</strong>
+ * Un atributo {@code private Usuario gerente;} crea TypeRef("Usuario", ..., true, [], 0)
+ * con multiplicidad 1 (simple reference) → Relation: Empresa → Usuario (ASSOCIATION).
+ * Un atributo {@code private List<Usuario> empleados;} crea TypeRef("List", ..., false, [Usuario TypeRef], 0)
+ * con multiplicidad 0..* (detecta "List" en name()) → Relation: Empresa → Usuario (AGGREGATION).
+ * Un atributo {@code private Optional<Usuario> director;} crea TypeRef("Optional", ..., false, [Usuario TypeRef], 0)
+ * con multiplicidad 0..1 (detecta "Optional") → Relation: Empresa → Usuario (ASSOCIATION, opcional).
+ * Un atributo {@code private Usuario[] junta;} crea TypeRef("Usuario", ..., true, [], 1)
+ * con multiplicidad 0..* (arrayDimensions=1 detecta array) → Relation: Empresa → Usuario (AGGREGATION).
+ * Note que sin TypeRef no sabríamos si el atributo es simple, colección, optional o array,
+ * perdiéndose así la multiplicidad y el tipo correcto de relación.</p>
+
  *
  * <p><strong>Notas:</strong> Tipos primitivos ({@code int}) tienen {@code projectType=false}
  * y {@code qualifiedName=null}. Genéricos se resuelven recursivamente (ej: {@code Map<String, List<Usuario>>}
