@@ -1536,6 +1536,156 @@ Además, Jackson está configurado con `FAIL_ON_UNKNOWN_PROPERTIES = false`, lo 
 
 **Ventajas de intercambiar el modelo mediante JSON.** La serialización no es necesaria para manipular `ProjectModel` mientras permanece como objeto Java en memoria. Se vuelve útil cuando el modelo debe cruzar los límites de la aplicación: por ejemplo, la respuesta del LLM llega como texto, el extractor puede guardar un archivo y el comparador puede cargar los modelos esperado y obtenido. JSON proporciona un formato textual, legible e independiente de las clases Java, que facilita guardar, inspeccionar y compartir el modelo entre componentes o procesos. El contrato de `ProjectModel` permite que cada componente reconstruya y utilice el mismo modelo sin tener que intercambiar objetos Java ni procesar manualmente cadenas JSON. El flujo típico es `ProjectModel` → `ModelIO.toJson()` → JSON para guardar o transferir → `ModelIO.fromJson()` o `ModelIO.read()` → `ProjectModel`.
 
+#### 7.2.5. Jackson y la serialización/deserialización de ProjectModel
+
+**¿Jackson admite directamente ProjectModel?** Sí. Jackson es una biblioteca de reflexión que puede serializar y deserializar cualquier clase Java cuya estructura sea compatible con JSON (tipos primitivos, strings, listas, maps, records, POJOs). `ProjectModel` es un `record` Java que declara sus componentes como `String`, `SourceInfo`, `List<TypeInfo>`, `List<Relation>` y `Analysis`. Todos estos tipos están a su vez formados por campos también compatibles con JSON (strings, enums, números, booleanos, listas anidadas, etc.). Por tanto, Jackson puede procesar `ProjectModel` sin necesidad de anotaciones adicionales ni configuración especial para la serializacion.
+
+**Configuración de ObjectMapper.** `ModelIO` define un único `ObjectMapper` reutilizable configurado con tres opciones críticas:
+
+```java
+private static final ObjectMapper MAPPER = new ObjectMapper()
+        .enable(SerializationFeature.INDENT_OUTPUT)
+        .setSerializationInclusion(JsonInclude.Include.ALWAYS)
+        .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+```
+
+- **`INDENT_OUTPUT`**: Genera JSON con sangría (tabulaciones y saltos de línea) para mejorar la legibilidad. Sin esta opción, el JSON sería una sola línea compacta, difícil de inspeccionar en archivos o logs. Ejemplo de diferencia:
+  ```
+  // Sin sangría (compacto)
+  {"schemaVersion":"1.0","types":[{"id":"Person","kind":"CLASS"}]}
+  
+  // Con sangría (legible)
+  {
+    "schemaVersion" : "1.0",
+    "types" : [ {
+      "id" : "Person",
+      "kind" : "CLASS"
+    } ]
+  }
+  ```
+
+- **`JsonInclude.Include.ALWAYS`**: Incluye en la salida todos los campos del modelo, incluso aquellos cuyo valor es `null`. Esto preserva la estructura completa del contrato JSON y permite que un deserializador sepa si un campo está ausente o explícitamente nulo. Ejemplo: si `expectedManagerId` es `null`, la salida JSON será `"expectedManagerId" : null` en lugar de omitir la clave. Esto es importante para que los validadores de esquema y consumidores externos puedan reconocer la presencia del campo aunque su valor sea nulo.
+
+- **`FAIL_ON_UNKNOWN_PROPERTIES = false`**: Al deserializar, Jackson ignora las propiedades JSON que no correspondan con campos de `ProjectModel`. Esta configuración facilita la compatibilidad hacia atrás: un JSON generado por una versión futura de la aplicación podría incluir campos nuevos que versiones antiguas no conocen. Con esta opción, la versión antigua puede seguir deserializando el JSON sin error; simplemente ignora los campos desconocidos. En cambio, si esta opción fuera `true`, Jackson lanzaría una excepción al encontrar una propiedad no declarada, bloqueando la lectura de formatos evolucionados.
+
+**Serialización de ProjectModel a JSON.** Cuando se invoca `ModelIO.toJson(ProjectModel model)`:
+
+1. Jackson recorre el `ProjectModel` y sus componentes anidados (types, relations, analysis, etc.)
+2. Cada componente se convierte a su equivalente JSON:
+   - `String` → string JSON (ej: `"1.0"`)
+   - `List<TypeInfo>` → array JSON (ej: `[ { ... }, { ... } ]`)
+   - `Enum` (ej: `TypeKind.CLASS`) → string JSON con el nombre del enum (ej: `"CLASS"`)
+   - `boolean` → boolean JSON (ej: `true`)
+   - `SourceInfo`, `Analysis` y otros tipos complejos → objetos JSON anidados
+3. El resultado es una cadena JSON con sangría que respeta la configuración anterior
+4. Esta cadena se pasa a `ProjectModelSchema.validate(json)` para comprobar que cumple el contrato
+5. Solo si la validación pasa, se devuelve la cadena o se guarda en un archivo
+
+Ejemplo de un `ProjectModel` serializado (fragmento):
+```json
+{
+  "schemaVersion" : "1.0",
+  "expectedManagerId" : "Manager",
+  "source" : {
+    "origin" : "JAVA_CODE",
+    "timestamp" : "2025-01-15T10:30:00",
+    "tool" : "java-model-extractor-v1"
+  },
+  "types" : [ {
+    "id" : "Person",
+    "kind" : "CLASS",
+    "visibility" : "PUBLIC",
+    "fields" : [ {
+      "id" : "name",
+      "type" : {
+        "id" : "String",
+        "isArray" : false
+      },
+      "visibility" : "PRIVATE"
+    } ]
+  } ],
+  "relations" : [ {
+    "id" : "Person-extends-Object",
+    "kind" : "EXTENDS",
+    "from" : "Person",
+    "to" : "Object"
+  } ],
+  "analysis" : {
+    "managerClass" : {
+      "id" : "Manager",
+      "score" : 15.5,
+      "confidence" : "HIGH",
+      "reasons" : [ "Punto de entrada detectado", "Instancia de colecciones" ]
+    },
+    "alternatives" : [ ],
+    "entryPoints" : [ "Manager" ],
+    "manualOverride" : false
+  }
+}
+```
+
+**Deserialización de JSON a ProjectModel.** Cuando se invoca `ModelIO.fromJson(String json)` o `ModelIO.read(Path file)`:
+
+1. Jackson lee el contenido JSON y lo parsea en una estructura interna
+2. Recorre la estructura y busca campos que correspondan con los componentes de `ProjectModel`
+3. Convierte cada campo JSON a su tipo Java correspondiente:
+   - string JSON → `String` Java
+   - número JSON → `double` o `int` según sea necesario
+   - boolean JSON → `boolean` Java
+   - null JSON → valor `null` del campo
+   - array JSON → `List<...>` Java (crea una lista mutable que luego el constructor compacto convierte a inmutable)
+   - objeto JSON → instancia del tipo correspondiente (ej: `TypeInfo`, `SourceInfo`, `Analysis`)
+   - string enum → valor del enum (ej: `"CLASS"` → `TypeKind.CLASS`)
+4. Luego, el constructor compacto de `ProjectModel` normaliza las listas `null` a listas vacías inmutables
+5. Después, `validateSchemaVersion()` comprueba que el `schemaVersion` del modelo deserializado sea compatible
+6. Se devuelve el `ProjectModel` tipado
+
+Ejemplo de deserialización:
+```
+JSON de entrada: { "schemaVersion": "1.0", "types": [ ... ], ... }
+                        ↓
+Jackson deserializa cada propiedad
+                        ↓
+ProjectModel model = new ProjectModel(
+  "1.0",                    // schemaVersion
+  "Manager",                // expectedManagerId
+  sourceInfo,               // source (SourceInfo deserializado)
+  typesList,                // types (List<TypeInfo> deserializado)
+  relationsList,            // relations (List<Relation> deserializado)
+  analysisObject            // analysis (Analysis deserializado)
+)
+                        ↓
+Constructor compacto normaliza listas nulas
+                        ↓
+validateSchemaVersion verifica compatibilidad de versión
+                        ↓
+Retorna ProjectModel tipado listo para usar
+```
+
+**Anotaciones Jackson en el metamodelo.** `ProjectModel` y sus tipos anidados no utilizan anotaciones Jackson excepto en una clase:
+
+- **`Analysis`**: Declara `@JsonIgnoreProperties(ignoreUnknown = true)`. Esta anotación es redundante con la configuración global `FAIL_ON_UNKNOWN_PROPERTIES = false` del `ObjectMapper`, pero documenta explícitamente la intención: las propiedades desconocidas deben ignorarse. Otros tipos (`TypeInfo`, `FieldInfo`, `MethodInfo`, etc.) no llevan anotaciones; Jackson deduce automáticamente los nombres JSON a partir de los nombres de los componentes del record o del POJO.
+
+- **Sin `@JsonProperty`**: No se usa esta anotación porque los nombres Java de los componentes ya coinciden con las claves JSON esperadas (ej: `schemaVersion` en Java → `"schemaVersion"` en JSON). Jackson, por defecto, utiliza el nombre del campo/componente como clave JSON, en modo camel-case o snake-case según la configuración del mapper (por defecto mantiene el nombre como está).
+
+- **Sin `@JsonSerialize` / `@JsonDeserialize`**: Tampoco se utilizan serializadores/deserializadores personalizados. Jackson sabe cómo procesar enums (los convierte a string con su nombre), fechas (mediante `ISO8601` si son `Instant` o tipos similares), y tipos primitivos/colecciones sin intervención.
+
+**Garantías y limitaciones.** Jackson ofrece las siguientes garantías:
+
+✅ **Serializa correctamente** cualquier `ProjectModel` a JSON válido siempre que todos sus campos sean serializables (strings, enums, listas, objetos Java simples).
+
+✅ **Deserializa correctamente** JSON que cumpla la estructura esperada, incluidos valores `null`, arrays vacíos y propiedades anidadas profundas.
+
+✅ **Tolera propiedades desconocidas** en deserialización si está configurado con `FAIL_ON_UNKNOWN_PROPERTIES = false`.
+
+✅ **Convierte enums automáticamente** de string JSON a valor enum Java sin anotaciones especiales.
+
+❌ **No valida restricciones de negocio** (ej: "el `from` de una relación debe referir un tipo que existe en `types`"). Eso lo hace `ProjectModelSchema.validate()`.
+
+❌ **No verifica referencias cruzadas** (ej: que un `TypeRef` apunte a un tipo real del modelo). Eso lo hace `ModelValidator.compare()`.
+
+❌ **No revisa que valores obligatorios no sean nulos** (si un campo puede ser `null` en Java, Jackson no lo rechaza aunque el esquema lo marque como requerido). Por eso se valida siempre con `ProjectModelSchema` antes de permitir que se use un modelo en flujos importantes.
+
 **Ciclo de serialización, persistencia, validación y deserialización**
 
 ```mermaid
