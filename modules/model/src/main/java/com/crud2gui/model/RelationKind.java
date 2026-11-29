@@ -24,26 +24,54 @@ package com.crud2gui.model;
  * }                                      // ← Cuando Casa se destruye, desaparecen
  * → Relación: Casa COMPOSITION Habitacion
  *
- * // 4. AGGREGATION: Agregación (el todo no crea/destruye las partes)
+ * // 4. AGGREGATION: Agregación (relación "contiene" pero sin ciclo de vida)
  * class Equipo {
- *   private List&lt;Jugador&gt; jugadores;  // ← Equipo agrupa Jugadores existentes
+ *   private List&lt;Jugador&gt; jugadores;  // ← Equipo CONTIENE Jugadores
  * }                                       // ← Los Jugadores pueden existir sin Equipo
  * → Relación: Equipo AGGREGATION Jugador
  *
- * // 5. ASSOCIATION: Asociación (solo referencia sin propiedad)
+ * // 5. ASSOCIATION: Asociación (referencia sin relación "contiene")
  * class Persona {
- *   private Empresa empleador;           // ← Persona solo referencia Empresa
- * }                                       // ← Sin propiedad ni responsabilidad
- * → Relación: Persona ASSOCIATION Empresa
+ *   private Pasaporte pasaporte;        // ← Persona solo REFERENCIA Pasaporte
+ * }                                      // ← No es "Persona contiene Pasaporte"
+ * → Relación: Persona ASSOCIATION Pasaporte
  * </pre>
  *
- * <p><strong>Diferencia clave entre AGGREGATION y COMPOSITION:</strong></p>
+ * <p><strong>Diferencia clave: AGGREGATION vs ASSOCIATION</strong></p>
+ * <p>Ambas permiten que la parte exista sin el todo, pero con semánticas diferentes:</p>
  * <ul>
- *   <li><strong>COMPOSITION:</strong> El padre es responsable de crear y destruir las partes.
- *       Ejemplo: Casa y Habitaciones (una Habitacion no puede existir sin su Casa)</li>
- *   <li><strong>AGGREGATION:</strong> El padre solo agrupa partes que ya existen.
- *       Ejemplo: Equipo y Jugadores (un Jugador puede cambiar de Equipo o estar en ninguno)</li>
+ *   <li><strong>AGGREGATION (Contiene, pero débilmente):</strong>
+ *       <ul>
+ *         <li>Semántica: "El TODO CONTIENE las PARTES"</li>
+ *         <li>Ejemplo: Equipo CONTIENE Jugadores (un todo con múltiples partes)</li>
+ *         <li>Lógica: "Equipo y Jugadores" = unidad conceptual (un Equipo es un grupo de Jugadores)</li>
+ *         <li>Símbolo UML: ◇ (rombo vacío)</li>
+ *       </ul>
+ *   </li>
+ *   <li><strong>ASSOCIATION (Solo referencia, sin "contención"):</strong>
+ *       <ul>
+ *         <li>Semántica: "El OBJETO REFERENCIA otro OBJETO" (como dos cosas independientes)</li>
+ *         <li>Ejemplo: Persona REFERENCIA Pasaporte (dos entidades separadas, no una "unidad")</li>
+ *         <li>Lógica: "Persona" y "Pasaporte" son completamente independientes (Persona es una cosa, Pasaporte es otra)</li>
+ *         <li>Símbolo UML: ─ (línea simple)</li>
+ *       </ul>
+ *   </li>
  * </ul>
+ *
+ * <p><strong>Regla práctica para distinguirlas:</strong></p>
+ * <ul>
+ *   <li>¿Puedes decir "El TODO CONTIENE las PARTES"? → AGGREGATION (Equipo contiene Jugadores)</li>
+ *   <li>¿Es solo una referencia de un objeto a otro sin relación "contiene"? → ASSOCIATION (Persona tiene Pasaporte)</li>
+ * </ul>
+ *
+ * <p><strong>Comparativa de las 5 relaciones:</strong></p>
+ * <pre>
+ * INHERITANCE:   Coche extends Vehiculo        → ES UN
+ * REALIZATION:   ArrayList implements List     → IMPLEMENTA
+ * COMPOSITION:   Casa tiene Habitaciones       → CONTIENE y CONTROLA ciclo de vida
+ * AGGREGATION:   Equipo tiene Jugadores        → CONTIENE pero NO controla ciclo de vida
+ * ASSOCIATION:   Persona tiene Pasaporte       → REFERENCIA (sin semántica de "contiene")
+ * </pre>
  */
 public enum RelationKind {
     /** Herencia ({@code extends} en Java): línea continua con triángulo vacío en diagrama UML. */
@@ -57,11 +85,13 @@ public enum RelationKind {
      * Ejemplo: Casa contiene Habitaciones que no pueden existir sin la Casa. */
     COMPOSITION,
     
-    /** Agregación: la parte se recibe de fuera (rombo vacío en UML).
-     * Ejemplo: Equipo agrupa Jugadores que pueden existir independientemente. */
+    /** Agregación: relación "contiene" pero sin ciclo de vida (rombo vacío en UML).
+     * Ejemplo: Equipo contiene Jugadores pero los Jugadores pueden existir sin Equipo.
+     * Diferencia con ASSOCIATION: hay semántica de "contención", solo que sin responsabilidad. */
     AGGREGATION,
     
-    /** Asociación: atributo sin evidencia de relación todo-parte (línea simple en UML).
-     * Ejemplo: Persona referencia Empresa sin propiedad ni ciclo de vida compartido. */
+    /** Asociación: referencia sin semántica de "contención" (línea simple en UML).
+     * Ejemplo: Persona referencia Pasaporte, pero no es una relación "Persona contiene Pasaporte".
+     * Diferencia con AGGREGATION: es solo una referencia de un objeto a otro, sin relación todo-parte. */
     ASSOCIATION
 }
