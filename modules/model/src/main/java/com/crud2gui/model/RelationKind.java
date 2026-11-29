@@ -32,13 +32,17 @@ package com.crud2gui.model;
  *
  * // 5. ASSOCIATION: Asociación (referencia sin relación "contiene")
  * class Empleado {
- *   private Departamento departamento;  // ← Empleado REFERENCIA Departamento
- * }                                      // ← No es "Empleado contiene Departamento"
- * → Relación: Empleado ASSOCIATION Departamento
+ *   private Departamento departamento;  // ← Empleado REFERENCIA su Departamento
+ * }                                      // ← Desde Empleado hacia Departamento: ASSOCIATION
+ * class Departamento {
+ *   private List&lt;Empleado&gt; empleados;  // ← Departamento CONTIENE Empleados
+ * }                                       // ← Desde Departamento hacia Empleado: AGGREGATION
+ * → Relación bidireccional: Empleado ASSOCIATION Departamento + Departamento AGGREGATION Empleado
  * </pre>
  *
  * <p><strong>Diferencia clave: AGGREGATION vs ASSOCIATION</strong></p>
- * <p>Ambas permiten que la parte exista sin el todo, pero con semánticas diferentes:</p>
+ * <p>Ambas permiten que la parte exista sin el todo, pero con semánticas diferentes.
+ * Importante: pueden coexistir en la misma relación bidireccional (como Empleado↔Departamento):</p>
  * <ul>
  *   <li><strong>AGGREGATION (Contiene, pero débilmente):</strong>
  *       <ul>
@@ -51,8 +55,8 @@ package com.crud2gui.model;
  *   <li><strong>ASSOCIATION (Solo referencia, sin "contención"):</strong>
  *       <ul>
  *         <li>Semántica: "El OBJETO REFERENCIA otro OBJETO" (como dos cosas independientes)</li>
- *         <li>Ejemplo: Empleado REFERENCIA Departamento (dos entidades separadas, no una "unidad")</li>
- *         <li>Lógica: "Empleado" y "Departamento" son completamente independientes (Empleado es una persona, Departamento es una unidad organizativa)</li>
+ *         <li>Ejemplo: Empleado REFERENCIA su Departamento (desde la perspectiva del Empleado)</li>
+ *         <li>Lógica: Empleado solo sabe "cuál es mi Departamento", sin gestionar la colección</li>
  *         <li>Símbolo UML: ─ (línea simple)</li>
  *       </ul>
  *   </li>
@@ -60,17 +64,21 @@ package com.crud2gui.model;
  *
  * <p><strong>Regla práctica para distinguirlas:</strong></p>
  * <ul>
- *   <li>¿Puedes decir "El TODO CONTIENE las PARTES"? → AGGREGATION (Equipo contiene Jugadores)</li>
- *   <li>¿Es solo una referencia de un objeto a otro sin relación "contiene"? → ASSOCIATION (Empleado trabaja en Departamento)</li>
+ *   <li>¿Este objeto GESTIONA/CONTIENE una colección del otro? → AGGREGATION</li>
+ *   <li>¿Este objeto solo REFERENCIA/APUNTA al otro sin gestionar colecciones? → ASSOCIATION</li>
+ *   <li>Nota: En relaciones bidireccionales, cada lado puede tener una semántica diferente
+ *       (ej: Departamento AGGREGATION Empleado + Empleado ASSOCIATION Departamento)</li>
  * </ul>
  *
  * <p><strong>Comparativa de las 5 relaciones:</strong></p>
  * <pre>
- * INHERITANCE:   Coche extends Vehiculo        → ES UN
- * REALIZATION:   ArrayList implements List     → IMPLEMENTA
- * COMPOSITION:   Casa tiene Habitaciones       → CONTIENE y CONTROLA ciclo de vida
- * AGGREGATION:   Equipo tiene Jugadores        → CONTIENE pero NO controla ciclo de vida
- * ASSOCIATION:   Empleado trabaja en Departamento → REFERENCIA (sin semántica de "contiene")
+ * INHERITANCE:   Coche extends Vehiculo             → ES UN
+ * REALIZATION:   ArrayList implements List          → IMPLEMENTA
+ * COMPOSITION:   Casa tiene Habitaciones            → CONTIENE y CONTROLA ciclo de vida
+ * AGGREGATION:   Departamento tiene Empleados       → CONTIENE (gestiona colección)
+ * ASSOCIATION:   Empleado tiene Departamento        → REFERENCIA (solo apunta, sin gestión)
+ * 
+ * Nota: Empleado↔Departamento es bidireccional con semánticas diferentes en cada sentido
  * </pre>
  */
 public enum RelationKind {
