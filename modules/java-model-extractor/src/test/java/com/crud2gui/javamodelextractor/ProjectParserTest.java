@@ -113,7 +113,6 @@ class ProjectParserTest {
         MethodInfo imprimir = method(i, "imprimir");
         assertEquals(Visibility.PUBLIC, imprimir.visibility());
         assertTrue(imprimir.modifiers().contains(Modifier.ABSTRACT));
-        assertTrue(method(i, "etiqueta").modifiers().contains(Modifier.DEFAULT));
     }
 
     /** Genericos, mapas y arrays se representan con sus argumentos y dimensiones. */

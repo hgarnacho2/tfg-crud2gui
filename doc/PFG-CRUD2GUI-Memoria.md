@@ -617,8 +617,7 @@ El modelo de dominio en CRUD2GUI opera en dos niveles:
   },
   "types": [],
   "relations": [],
-  "analysis": null,
-  "layout": null
+  "analysis": null
 }
 ```
 
@@ -630,18 +629,130 @@ El modelo de dominio en CRUD2GUI opera en dos niveles:
 | **types[]** | Declaraciones de clases, interfaces, enumeraciones, `record` y tipos de anotación. Incluye sus miembros, su visibilidad y, si están disponibles, el Javadoc y la ubicación en el código. |
 | **relations[]** | Relaciones de herencia, realización, composición, agregación o asociación. Cada vínculo identifica el origen y el destino y registra la confianza, así como la multiplicidad y la evidencia cuando están disponibles. |
 | **expectedManagerId** | Identificador simple de la clase gestora designada en el enunciado; `null` si no se puede establecer una designación explícita e inequívoca. |
-| **analysis** | Resultados del análisis del código: gestora seleccionada, candidatas alternativas, posibles subgestoras y puntos de entrada. Puede ser `null`. |
+| **analysis** | Resultados del análisis del código: gestora seleccionada, candidatas alternativas, puntos de entrada y si la selección fue manual. Puede ser `null`. |
 | **source** | Metadatos de procedencia: ruta de origen y fecha de generación cuando están disponibles, número de ficheros y avisos. |
-| **layout** | Posiciones `(x, y)` asociadas a los tipos para distribuirlos en el diagrama. Puede ser `null`; no forma parte de la estructura de clases que se compara. |
 
-**Reglas del formato.** Las siete claves de la raíz deben estar presentes, aunque algunas admitan `null`. El esquema rechaza claves no declaradas en la raíz y en los objetos de estructura fija. También restringe valores como la visibilidad (`PUBLIC`, `PROTECTED`, `PACKAGE` o `PRIVATE`) y la confianza (`HIGH`, `MEDIUM` o `LOW`). Las definiciones reutilizables evitan describir el mismo dato varias veces: por ejemplo, `TypeRef` se emplea en atributos, parámetros y retornos, y admite argumentos genéricos anidados y dimensiones de arrays. Así, `List<Libro>` conserva por separado el tipo de la colección y la referencia a `Libro`.
+**Estructura de las clases del metamodelo.** `ProjectModel` agrupa los tipos, las relaciones, los datos de procedencia y los resultados del análisis. Cada `TypeInfo` contiene sus miembros y utiliza `TypeRef` para describir referencias a tipos, incluidos genéricos y arrays. Las relaciones conectan tipos mediante sus identificadores; no guardan referencias directas a los objetos `TypeInfo`.
+
+```mermaid
+classDiagram
+    direction TB
+
+    class ProjectModel {
+        String schemaVersion
+        String expectedManagerId
+    }
+    class SourceInfo
+    class TypeInfo
+    class FieldInfo
+    class ConstructorInfo
+    class MethodInfo
+    class ParameterInfo
+    class EnumConstantInfo
+    class TypeRef
+    class Relation
+    class Evidence
+    class Analysis
+    class ManagerCandidate
+    class AnnotationInfo
+    class JavadocInfo
+    class Location
+    class TypeKind {
+        <<enumeration>>
+    }
+    class RelationKind {
+        <<enumeration>>
+    }
+    class Visibility {
+        <<enumeration>>
+    }
+    class Modifier {
+        <<enumeration>>
+    }
+    class Confidence {
+        <<enumeration>>
+    }
+    class ModelIO {
+        <<utility>>
+    }
+    class ProjectModelSchema {
+        <<utility>>
+    }
+
+    ProjectModel "1" --> "0..1" SourceInfo : source
+    ProjectModel "1" --> "0..*" TypeInfo : types
+    ProjectModel "1" --> "0..*" Relation : relations
+    ProjectModel "1" --> "0..1" Analysis : analysis
+
+    TypeInfo "1" --> "0..*" FieldInfo : fields
+    TypeInfo "1" --> "0..*" ConstructorInfo : constructors
+    TypeInfo "1" --> "0..*" MethodInfo : methods
+    TypeInfo "1" --> "0..*" EnumConstantInfo : enumConstants
+    TypeInfo --> TypeKind : kind
+    TypeInfo --> Visibility : visibility
+    TypeInfo --> Modifier : modifiers
+    TypeInfo --> TypeRef : superclass / interfaces
+    TypeInfo --> AnnotationInfo : annotations
+    TypeInfo --> JavadocInfo : javadoc
+    TypeInfo --> Location : location
+
+    FieldInfo --> TypeRef : type
+    FieldInfo --> Visibility : visibility
+    FieldInfo --> Modifier : modifiers
+    FieldInfo --> AnnotationInfo : annotations
+    FieldInfo --> JavadocInfo : javadoc
+    FieldInfo --> Location : location
+    ConstructorInfo --> ParameterInfo : parameters
+    ConstructorInfo --> TypeRef : thrown
+    ConstructorInfo --> AnnotationInfo : annotations
+    ConstructorInfo --> JavadocInfo : javadoc
+    ConstructorInfo --> Location : location
+    MethodInfo --> TypeRef : returnType / thrown
+    MethodInfo --> ParameterInfo : parameters
+    MethodInfo --> Visibility : visibility
+    MethodInfo --> Modifier : modifiers
+    MethodInfo --> AnnotationInfo : annotations
+    MethodInfo --> JavadocInfo : javadoc
+    MethodInfo --> Location : location
+    ParameterInfo --> TypeRef : type
+    EnumConstantInfo --> JavadocInfo : javadoc
+    TypeRef --> TypeRef : arguments
+
+    Relation --> RelationKind : kind
+    Relation --> Confidence : confidence
+    Relation --> Evidence : evidence
+    Relation ..> TypeInfo : from / to (identificadores)
+
+    Analysis --> ManagerCandidate : managerClass / alternatives
+    Analysis ..> TypeInfo : entryPoints (identificadores)
+    ManagerCandidate --> Confidence : confidence
+    ManagerCandidate ..> TypeInfo : id
+    TypeRef ..> TypeInfo : qualifiedName si es tipo del proyecto
+
+    ModelIO ..> ProjectModel : lee / escribe
+    ModelIO ..> ProjectModelSchema : valida el JSON
+```
+
+*Clases de datos del módulo `model` y principales relaciones entre ellas.*
+
+Las flechas continuas representan componentes incluidos en el modelo; las discontinuas indican referencias mediante identificadores o nombres, no asociaciones directas entre objetos. `ModelIO` y `ProjectModelSchema` son utilidades del módulo para serializar, deserializar y validar el contrato JSON; no son datos contenidos en `ProjectModel`.
+
+**Reglas del formato.** Las seis claves de la raíz deben estar presentes, aunque algunas admitan `null`. El esquema rechaza claves no declaradas en la raíz y en los objetos de estructura fija. También restringe valores como la visibilidad (`PUBLIC`, `PROTECTED`, `PACKAGE` o `PRIVATE`) y la confianza (`HIGH`, `MEDIUM` o `LOW`). Las definiciones reutilizables evitan describir el mismo dato varias veces: por ejemplo, `TypeRef` se emplea en atributos, parámetros y retornos, y admite argumentos genéricos anidados y dimensiones de arrays. Así, `List<Libro>` conserva por separado el tipo de la colección y la referencia a `Libro`.
+
+**Modificadores capturados en el metamodelo.** El enum `Modifier` registra propiedades de tipos y miembros que afectan a la validación y visualización:
+- **ABSTRACT**: Tipos y métodos abstractos. Se ignora en comparaciones de validación (una clase abstracta en el enunciado puede implementarse como concreta en la solución). Se visualiza en el diagrama UML.
+- **STATIC**: Miembros estáticos. Afecta a la validación: métodos estáticos no se consideran instanciables.
+- **FINAL**: Tipos y miembros no heredables ni sobrescribibles. Se extrae pero no afecta actualmente a validación o visualización.
+
+Otros modificadores (synchronized, native, transient, volatile, default) no se utilizan en la extracción, validación ni visualización actual, por lo que se omiten del metamodelo para mantenerlo enfocado en las decisiones arquitectónicas del CRUD. Aunque Java 8+ permite métodos con implementación en interfaces (default methods), esta característica no es necesaria para analizar la estructura de las clases del modelo: la comparación de métodos en `model-validator` se basa en la firma (nombre, visibilidad, parámetros, retorno) y los modificadores que afectan instanciabilidad (ABSTRACT, STATIC), no en si un método tiene implementación por defecto.
+
 
 **Uso y alcance de la validación.** En el flujo docente de inferencia, la aplicación incorpora el esquema al *prompt* para indicar al LLM qué formato debe devolver. Al recibir la respuesta, `ProjectModelSchema` comprueba el JSON antes de que `ModelIO` lo convierta en un objeto Java. Esta comprobación detecta errores de formato, pero no determina si el modelo satisface el enunciado. Por ejemplo, el esquema exige que `from` y `to` sean cadenas no vacías, pero no comprueba que esos identificadores aparezcan en `types`. De igual modo, el ejemplo vacío anterior cumple el esquema, pero eso no lo convierte en una solución válida para una práctica. La comparación con el modelo de referencia es responsabilidad de `model-validator` (véase el apartado 7.4).
 
 **Representación de la clase gestora.** La gestora se representa como un tipo de `types`, con sus atributos, métodos y relaciones. Lo que cambia según el origen del modelo es cómo se señala ese papel:
 
 - **Modelo inferido del enunciado:** `expectedManagerId` referencia el identificador de la clase a la que el texto atribuye explícitamente la coordinación. El LLM no debe asignar este papel solo por el nombre de una clase. Si la designación es ambigua, el identificador queda en `null` y se registra un aviso.
-- **Modelo extraído del código:** `analysis.managerClass` guarda el identificador Java de la clase seleccionada (`id`, cualificado con el paquete cuando existe), su puntuación (`score`), su nivel de confianza (`confidence`) y los motivos (`reasons`). `analysis.alternatives` recoge las demás candidatas; `subManagers` identifica posibles gestoras subordinadas, `entryPoints` registra las clases con `main` y `manualOverride` indica si la elección se fijó manualmente.
+- **Modelo extraído del código:** `analysis.managerClass` guarda el identificador Java de la clase seleccionada (`id`, cualificado con el paquete cuando existe), su puntuación (`score`), su nivel de confianza (`confidence`) y los motivos (`reasons`). `analysis.alternatives` recoge las demás candidatas, `entryPoints` registra las clases con `main` y `manualOverride` indica si la elección se fijó manualmente.
 
 Esta separación permite distinguir la gestora **esperada** según el enunciado de la gestora **detectada** en la solución Java. El visor de diagramas resalta la clase identificada y la usa como referencia para organizar el diagrama.
 
@@ -1238,6 +1349,88 @@ Contraste con project-model-v1.schema.json
 Si cumple el esquema: devolución del JSON y guardado
 Si no lo cumple: excepción y cancelación del guardado
 ```
+
+**Jackson y la conversión entre objetos Java y JSON.** Jackson es una biblioteca de Java que realiza el mapeo entre objetos Java y documentos JSON. En este proyecto, `ModelIO` utiliza un `ObjectMapper` de Jackson para recorrer el `ProjectModel` y sus objetos anidados, y generar el JSON sin construirlo manualmente. A la inversa, el mismo mapper puede leer el JSON y reconstruir un `ProjectModel`.
+
+En la serialización, `ModelIO.toJson(model)` invoca `ObjectMapper.writeValueAsString(model)`. La configuración del mapper produce JSON con sangría e incluye también los campos cuyo valor es `null`, para que la salida conserve las propiedades requeridas por el contrato. 
+
+Después, `ProjectModelSchema.validate(json)` contrasta la cadena resultante con el esquema. Esta validación utiliza [json-schema-validator](https://github.com/networknt/json-schema-validator) para comprobar que el JSON cumple todas las restricciones del esquema JSON Schema Draft 7:
+- Campos obligatorios presentes
+- Tipos de datos JSON correctos (string, number, boolean, object, array)
+- Valores enumerados válidos (por ejemplo, visibilidad `PUBLIC`, `PROTECTED`, `PACKAGE` o `PRIVATE`)
+- Restricciones de longitud, formato y estructura
+
+Si el JSON cumple el esquema, `validate()` finaliza sin excepciones. Si incumple alguna restricción, `validate()` lanza una `IOException` con los detalles de validación (qué regla falló, en qué propiedad, etc.).
+
+**Responsabilidades y flujo de control:** `toJson()` propaga cualquier `IOException` que lance `validate()`. Esto significa que `ModelIO.toJson()` solo devuelve el JSON si la validación termina correctamente; si falla, lanza la excepción hacia quien la invoca. El archivo **nunca se guarda** si la validación incumple el esquema, impidiendo que se persista un JSON inválido.
+
+Jackson se ocupa de la conversión de objetos a JSON; la validación de estructura y restricciones corresponde al JSON Schema y `ProjectModelSchema`, no al mapper.
+
+Para la operación inversa, `ModelIO.read()` y `ModelIO.fromJson()` usan `ObjectMapper.readValue(...)` para crear el modelo Java a partir del contenido JSON y comprobar la compatibilidad de la versión mayor de `schemaVersion`. En el flujo de respuesta del LLM, la aplicación valida además el JSON con `ProjectModelSchema` antes de deserializarlo. Así, la conversión y la validación son responsabilidades separadas.
+
+**Gestión de versiones del esquema.** Cada `ProjectModel` declarado en JSON incluye un campo `schemaVersion` que registra el formato utilizado al serializarlo. La aplicación usa una **estrategia de compatibilidad por versión mayor**: solo se rechaza un JSON si su versión mayor difiere de la versión actual. Esto permite cambios menores sin romper compatibilidad hacia atrás, ya que las versiones antiguas pueden ignorar los campos nuevos introducidos en versiones futuras.
+
+**¿Por qué solo el número mayor?** La semántica de versionado distingue entre cambios mayores y menores:
+- **Mayor (1.X)**: Cambios que rompen compatibilidad → rechazo obligatorio
+- **Menor (X.5)**: Cambios que mantienen compatibilidad (nuevos campos, funcionalidad adicional) → permite lectura hacia atrás
+
+Ejemplo: App v1.0 lee JSON v1.5 generado por una versión futura. Aunque Jackson deserializa desconociendo los campos nuevos de v1.5, la aplicación sigue siendo funcional porque la estructura base es idéntica. Sin embargo, app v1.0 rechazaría JSON v2.0 porque un cambio mayor indica un cambio fundamental incompatible.
+
+Concretamente, `ProjectModel.CURRENT_SCHEMA` está definido como `"1.0"`. Cuando se deserializa (en `read()` o `fromJson()`), el método `validateSchemaVersion()` extrae el número mayor de ambas versiones y compara que sean iguales. Si coinciden, la deserialización procede; si difieren, se lanza `IOException` indicando incompatibilidad. Este control ocurre **antes** de cualquier acceso a los campos del modelo, garantizando que solo se trabaja con formatos reconocidos.
+
+Ejemplos de validación:
+- JSON versión `1.0` leído por app versión `1.0` → ✅ Validado (mismo mayor)
+- JSON versión `1.5` leído por app versión `1.0` → ✅ Validado (mismo mayor, cambio menor ignorado)
+- JSON versión `1.99` leído por app versión `1.0` → ✅ Validado (mismo mayor)
+- JSON versión `2.0` leído por app versión `1.0` → ❌ Rechazado (mayor distinto, incompatible)
+- JSON versión `0.9` leído por app versión `1.0` → ❌ Rechazado (mayor distinto)
+- JSON con `schemaVersion: null` → ❌ Rechazado (versión ausente)
+
+Además, Jackson está configurado con `FAIL_ON_UNKNOWN_PROPERTIES = false`, lo que permite que versiones antiguas de la aplicación deserialicen JSON producido por versiones futuras sin fallar: simplemente ignoran los campos nuevos. Esta tolerancia, combinada con la validación de versión mayor, ofrece un balance entre seguridad y flexibilidad para la evolución del esquema.
+
+**Ventajas de intercambiar el modelo mediante JSON.** La serialización no es necesaria para manipular `ProjectModel` mientras permanece como objeto Java en memoria. Se vuelve útil cuando el modelo debe cruzar los límites de la aplicación: por ejemplo, la respuesta del LLM llega como texto, el extractor puede guardar un archivo y el comparador puede cargar los modelos esperado y obtenido. JSON proporciona un formato textual, legible e independiente de las clases Java, que facilita guardar, inspeccionar y compartir el modelo entre componentes o procesos. El contrato de `ProjectModel` permite que cada componente reconstruya y utilice el mismo modelo sin tener que intercambiar objetos Java ni procesar manualmente cadenas JSON. El flujo típico es `ProjectModel` → `ModelIO.toJson()` → JSON para guardar o transferir → `ModelIO.fromJson()` o `ModelIO.read()` → `ProjectModel`.
+
+**Ciclo de serialización, persistencia, validación y deserialización**
+
+```mermaid
+flowchart TD
+    subgraph Emision["EMISION DEL MODELO"]
+        MioModel["ProjectModel<br/>objeto Java"]
+        MioSerialize["ModelIO.toJson<br/>Jackson serializa"]
+        MioSchema["ProjectModelSchema.validate<br/>comprueba el esquema"]
+        MioValid{"¿JSON válido?"}
+        MioJson["JSON validado"]
+        MioWrite["ModelIO.write o guardado<br/>en fichero JSON"]
+        MioError["IOException<br/>no se devuelve ni se guarda"]
+
+        MioModel --> MioSerialize --> MioSchema --> MioValid
+        MioValid -->|"si"| MioJson
+        MioValid -->|"no"| MioError
+        MioJson --> MioWrite
+    end
+
+    subgraph Recepcion["RECEPCION DEL MODELO"]
+        MioFile["Fichero JSON"]
+        MioLlm["Respuesta JSON del LLM"]
+        MioInputSchema["ProjectModelSchema.validate<br/>validacion explicita en este flujo"]
+        MioDeserialize["ModelIO.read o fromJson<br/>Jackson deserializa"]
+        MioConsumer["ProjectModel tipado<br/>para el componente consumidor"]
+
+        MioFile --> MioDeserialize
+        MioLlm --> MioInputSchema --> MioDeserialize
+        MioDeserialize --> MioConsumer
+    end
+
+    MioWrite --> MioFile
+```
+
+*El productor serializa y valida el JSON antes de guardarlo; el consumidor lo reconstruye como un objeto `ProjectModel`. En la ruta de respuesta del LLM, la aplicación valida explícitamente el JSON antes de deserializarlo. `read()` y `fromJson()` comprueban la versión mayor, pero no validan por sí solos el documento completo contra el esquema.*
+
+`ModelIO.write()` realiza internamente la serialización y validación de `toJson()` antes de escribir el resultado en UTF-8.
+
+**Anotaciones Jackson en el metamodelo.** Jackson suele deducir los nombres JSON a partir de los componentes de un `record`. La anotación `@JsonProperty("...")` permite fijar explícitamente una clave cuando difiere del nombre Java o se desea dejarla declarada como parte del contrato. En `Analysis` no es necesaria porque los nombres de sus componentes ya coinciden con las claves JSON. La anotación `@JsonIgnoreProperties(ignoreUnknown = true)` que sí utiliza esta clase se describe a continuación.
+
+La anotación `@JsonIgnoreProperties(ignoreUnknown = true)` de `Analysis` indica que, al deserializar, las propiedades que no estén representadas por sus componentes se pueden ignorar. `ModelIO` configura además el `ObjectMapper` para ignorar propiedades desconocidas de forma global. Esta tolerancia facilita leer objetos que incluyan claves adicionales, pero no equivale a validar el contrato: cuando se llama explícitamente a `ProjectModelSchema.validate`, las propiedades no declaradas en el esquema se rechazan.
 
 **Detalle de clases y colaboraciones**
 
