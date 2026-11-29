@@ -3,10 +3,20 @@ package com.crud2gui.model;
 /**
  * Tipos de relación entre dos tipos del proyecto, según la semántica UML estricta.
  *
- * <p><strong>Nota sobre la terminología:</strong> Los nombres de estos enums siguen la especificación
- * UML (Unified Modeling Language), no la sintaxis Java. Por ejemplo, {@code REALIZATION} corresponde
- * a la palabra clave Java {@code implements}. Esta elección permite que el modelo sea independiente
- * del lenguaje de programación y se alinee con diagramas UML estándar.</p>
+ * <p><strong>Nota importante sobre la dirección de las relaciones:</strong></p>
+ * <p>Las relaciones en el modelo son <strong>UNIDIRECCIONALES</strong>: cada {@code Relation} tiene un origen ({@code from})
+ * y un destino ({@code to}). Una relación bidireccional en la vida real se representa como <strong>DOS relaciones
+ * diferentes en el modelo</strong>:</p>
+ * <pre>
+ * // En la vida real (bidireccional):
+ * Departamento ↔ Empleado
+ * 
+ * // En el modelo CRUD2GUI (dos relaciones unidireccionales):
+ * - Relation(AGGREGATION, "Departamento", "Empleado", "empleados", ...)
+ * - Relation(ASSOCIATION, "Empleado", "Departamento", "departamento", ...)
+ * 
+ * El analizador infiere AMBAS direcciones y crea DOS Relation objects.
+ * </pre>
  *
  * <p><strong>Ejemplos muy simples de cada tipo de relación:</strong></p>
  * <pre>
@@ -42,21 +52,22 @@ package com.crud2gui.model;
  *
  * <p><strong>Diferencia clave: AGGREGATION vs ASSOCIATION</strong></p>
  * <p>Ambas permiten que la parte exista sin el todo, pero con semánticas diferentes.
- * Importante: pueden coexistir en la misma relación bidireccional (como Empleado↔Departamento):</p>
+ * Recuerda: las relaciones son UNIDIRECCIONALES. Una bidireccional se modela como DOS relaciones
+ * con semánticas potencialmente diferentes en cada sentido:</p>
  * <ul>
  *   <li><strong>AGGREGATION (Contiene, pero débilmente):</strong>
  *       <ul>
  *         <li>Semántica: "El TODO CONTIENE las PARTES"</li>
- *         <li>Ejemplo: Equipo CONTIENE Jugadores (un todo con múltiples partes)</li>
- *         <li>Lógica: "Equipo y Jugadores" = unidad conceptual (un Equipo es un grupo de Jugadores)</li>
+ *         <li>Ejemplo: Departamento AGGREGATION Empleado (Departamento gestiona Empleados)</li>
+ *         <li>Lógica: "Departamento y Empleados" = unidad conceptual</li>
  *         <li>Símbolo UML: ◇ (rombo vacío)</li>
  *       </ul>
  *   </li>
  *   <li><strong>ASSOCIATION (Solo referencia, sin "contención"):</strong>
  *       <ul>
- *         <li>Semántica: "El OBJETO REFERENCIA otro OBJETO" (como dos cosas independientes)</li>
- *         <li>Ejemplo: Empleado REFERENCIA su Departamento (desde la perspectiva del Empleado)</li>
- *         <li>Lógica: Empleado solo sabe "cuál es mi Departamento", sin gestionar la colección</li>
+ *         <li>Semántica: "El OBJETO REFERENCIA otro OBJETO"</li>
+ *         <li>Ejemplo: Empleado ASSOCIATION Departamento (Empleado solo sabe cuál es su Departamento)</li>
+ *         <li>Lógica: Empleado solo referencia, sin gestionar nada</li>
  *         <li>Símbolo UML: ─ (línea simple)</li>
  *       </ul>
  *   </li>
@@ -66,19 +77,21 @@ package com.crud2gui.model;
  * <ul>
  *   <li>¿Este objeto GESTIONA/CONTIENE una colección del otro? → AGGREGATION</li>
  *   <li>¿Este objeto solo REFERENCIA/APUNTA al otro sin gestionar colecciones? → ASSOCIATION</li>
- *   <li>Nota: En relaciones bidireccionales, cada lado puede tener una semántica diferente
- *       (ej: Departamento AGGREGATION Empleado + Empleado ASSOCIATION Departamento)</li>
+ *   <li>Nota: Las relaciones bidireccionales se modelan como DOS Relation objects unidireccionales,
+ *       cada una con su propia semántica ({@code from} → {@code to})</li>
  * </ul>
  *
  * <p><strong>Comparativa de las 5 relaciones:</strong></p>
  * <pre>
- * INHERITANCE:   Coche extends Vehiculo             → ES UN
- * REALIZATION:   ArrayList implements List          → IMPLEMENTA
- * COMPOSITION:   Casa tiene Habitaciones            → CONTIENE y CONTROLA ciclo de vida
- * AGGREGATION:   Departamento tiene Empleados       → CONTIENE (gestiona colección)
- * ASSOCIATION:   Empleado tiene Departamento        → REFERENCIA (solo apunta, sin gestión)
+ * INHERITANCE:   Coche extends Vehiculo             → ES UN (unidireccional siempre)
+ * REALIZATION:   ArrayList implements List          → IMPLEMENTA (unidireccional siempre)
+ * COMPOSITION:   Casa has Habitaciones              → CONTIENE y CONTROLA ciclo de vida
+ * AGGREGATION:   Departamento has Empleados         → CONTIENE (gestiona colección)
+ * ASSOCIATION:   Empleado has Departamento          → REFERENCIA (solo apunta, sin gestión)
  * 
- * Nota: Empleado↔Departamento es bidireccional con semánticas diferentes en cada sentido
+ * NOTA: Empleado↔Departamento es bidireccional (dos Relation objects):
+ *   - Departamento AGGREGATION Empleado (Departamento → Empleado)
+ *   - Empleado ASSOCIATION Departamento (Empleado → Departamento)
  * </pre>
  */
 public enum RelationKind {
