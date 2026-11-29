@@ -7,11 +7,6 @@ import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-import com.crud2gui.model.ModelIO;
-import com.crud2gui.model.ProjectModel;
-import com.crud2gui.model.RelationKind;
-import com.crud2gui.model.TypeInfo;
-
 /**
  * Pruebas de lectura y escritura del metamodelo en JSON.
  */
@@ -25,8 +20,7 @@ class ModelIOTest {
               "source": {"root": null, "generatedAt": null, "filesParsed": 0, "warnings": []},
               "types": [],
               "relations": [],
-              "analysis": null,
-              "layout": null
+              "analysis": null
             }
             """;
 
@@ -47,7 +41,7 @@ class ModelIOTest {
     void idaYVueltaConservaElModelo() throws Exception {
         ProjectModel model = ModelIO.read(EJEMPLO);
         ProjectModel original = new ProjectModel(model.schemaVersion(), "com.tienda.PlataformaCompraVenta",
-            model.source(), model.types(), model.relations(), model.analysis(), model.layout());
+            model.source(), model.types(), model.relations(), model.analysis());
         Path tmp = Files.createTempFile("modelo", ".json");
         ModelIO.write(original, tmp);
         assertEquals(original, ModelIO.read(tmp));
@@ -68,7 +62,7 @@ class ModelIOTest {
     @Test
     void rechazaSerializarModeloQueIncumpleElEsquema() throws Exception {
         ProjectModel invalid = new ProjectModel(
-                ProjectModel.CURRENT_SCHEMA, null, null, List.of(), List.of(), null, null);
+                ProjectModel.CURRENT_SCHEMA, null, null, List.of(), List.of(), null);
         Path tmp = Files.createTempFile("modelo-invalido", ".json");
 
         assertThrows(java.io.IOException.class, () -> ModelIO.toJson(invalid));
@@ -86,6 +80,24 @@ class ModelIOTest {
         assertEquals(ProjectModel.CURRENT_SCHEMA, model.schemaVersion());
         assertTrue(model.types().isEmpty());
         assertTrue(model.relations().isEmpty());
+    }
+
+    /** Lee el campo de layout legado como desconocido y no lo vuelve a serializar. */
+    @Test
+    void ignoraLayoutLegadoAlLeerYNoLoEscribe() throws Exception {
+        ProjectModel model = ModelIO.fromJson("""
+                {
+                  "schemaVersion":"1.0",
+                  "expectedManagerId":null,
+                  "source":{"root":null,"generatedAt":null,"filesParsed":0,"warnings":[]},
+                  "types":[],
+                  "relations":[],
+                  "analysis":null,
+                  "layout":{"positions":{"A":{"x":1,"y":2}}}
+                }
+                """);
+
+        assertFalse(ModelIO.toJson(model).contains("\"layout\""));
     }
 
     /** Lee y conserva marcas de opcionalidad, manteniendo false para modelos anteriores al campo. */

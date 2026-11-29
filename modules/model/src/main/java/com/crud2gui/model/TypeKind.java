@@ -110,11 +110,6 @@ public enum TypeKind {
      *   <li>Es inmutable por diseño (todos los campos son final)</li>
      * </ul>
      *
-     * <p><strong>Comportamiento en validación:</strong></p>
-     * <ul>
-     *   <li>Los validadores deben respetar la inmutabilidad (no esperar setters)</li>
-     *   <li>Los componentes son esenciales; faltar uno invalida el record</li>
-     * </ul>
      */
     RECORD,
 

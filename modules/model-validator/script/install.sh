@@ -1,9 +1,29 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-project_root=$(cd -- "$script_dir/../../.." && pwd)
+header=""
+reset=""
+if [[ -t 1 && "${TERM:-}" != "dumb" && -z "${NO_COLOR:-}" ]]; then
+    header=$'\033[1;35m'
+    reset=$'\033[0m'
+fi
 
-echo "=== Instalando model y model-validator ==="
+# Extrae la descripcion del pom.xml
+get_module_description() {
+    local pom_file="$1"
+    if [[ -f "$pom_file" ]]; then
+        grep -oP '(?<=<description>).*?(?=</description>)' "$pom_file" | head -1
+    fi
+}
+
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+module_dir="$(cd -- "$script_dir/.." && pwd)"
+pom_file="$module_dir/pom.xml"
+description=$(get_module_description "$pom_file" || echo "")
+project_root=$(cd -- "$script_dir/../../.." && pwd)
+printf '\n%s[%s]%s\n' "$header" "Compilando e instalando el módulo model-validator" "$reset"
+if [[ -n "$description" ]]; then
+    printf '%s%s%s\n' "$header" "$description" "$reset"
+fi
 mvn -f "$project_root/pom.xml" -pl modules/model-validator -am clean install
-echo "=== Instalación completada ==="
+printf '\n%s[%s]%s\n' "$header" "Instalación completada con éxito" "$reset"

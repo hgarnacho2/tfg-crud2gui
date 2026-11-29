@@ -11,6 +11,7 @@
   </parent>
   <artifactId>crud2gui-model</artifactId>
   <name>crud2gui Model</name>
+  <description>Metamodelo de clases con serialización JSON y validación contra esquema.</description>
 
   <dependencies>
     <!-- Comprueba la ultima version estable en Maven Central. Los records requieren Jackson 2.12+ -->
@@ -23,6 +24,13 @@
       <groupId>com.networknt</groupId>
       <artifactId>json-schema-validator</artifactId>
       <version>1.5.6</version>
+    </dependency>
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-simple</artifactId>
+      <version>2.0.16</version>
+      <scope>runtime</scope>
+      <optional>true</optional>
     </dependency>
     <dependency>
       <groupId>org.junit.jupiter</groupId>

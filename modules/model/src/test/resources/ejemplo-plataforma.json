@@ -37,6 +37,5 @@
                                   "Coleccion de Usuario modificada en sus metodos"] },
     "alternatives": [], "entryPoints": ["com.tienda.LanzadorEtapa3_1"],
     "manualOverride": false
-  },
-  "layout": { "positions": { "com.tienda.PlataformaCompraVenta": { "x": 450, "y": 20 } } }
+  }
 }

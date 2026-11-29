@@ -17,12 +17,12 @@ REGLAS DE EVIDENCIA
 4. Si el esquema requiere un dato que el texto no contiene, usa el valor neutro compatible (por ejemplo packageName "", modifiers [], hasMainMethod false, initializedInline false, arrayDimensions 0) y explica la limitación en source.warnings.
 5. Para clases del enunciado, usa como id el nombre simple si el paquete no está indicado; packageName será "". Usa ese mismo id como qualifiedName para referencias a otras clases del proyecto.
 6. En TypeRef, projectType es true solo para clases identificadas como parte de la práctica; para primitivos y tipos de biblioteca es false y qualifiedName es null. Conserva argumentos genéricos y dimensiones de arrays si están indicados.
-7. No atribuyas líneas ni archivos Java: el origen es texto de requisitos, no código fuente. Deja location como null. Deja analysis y layout como null porque se calculan a partir de código y de decisiones de presentación, no del enunciado.
+7. No atribuyas líneas ni archivos Java: el origen es texto de requisitos, no código fuente. Deja location como null. Deja analysis como null porque se calculan a partir de código y de decisiones de presentación, no del enunciado.
 8. Indica en source.warnings las ambigüedades y los elementos importantes del modelo que el texto no especifica. No incluyas razonamientos extensos.
 9. Devuelve exclusivamente un objeto JSON válido: sin Markdown, comentarios, texto antes o después del JSON ni bloques de código.
 
 ESQUEMA DE SALIDA
-Devuelve un objeto compatible con ProjectModel del módulo metamodel-model. Incluye estas propiedades en la raíz: schemaVersion, source, types, relations, analysis y layout.
+Devuelve un objeto compatible con ProjectModel del módulo metamodel-model. Incluye estas propiedades en la raíz: schemaVersion, source, types, relations, analysis.
 
 - schemaVersion: "1.0".
 - source: objeto con root (null; la aplicación lo sustituirá por la ruta del TXT), generatedAt (null; la aplicación lo sustituirá), filesParsed (0) y warnings (array de strings).
@@ -32,6 +32,6 @@ Devuelve un objeto compatible con ProjectModel del módulo metamodel-model. Incl
 - Cada MethodInfo tiene name, returnType, visibility, modifiers, parameters, thrown, annotations, hasBody, javadoc y location. Usa returnType null si el enunciado no permite determinarlo; no inventes parámetros.
 - Cada ParameterInfo tiene name, type, varargs. Cada TypeRef tiene name, qualifiedName, projectType, arguments y arrayDimensions.
 - relations es un array de Relation con kind (INHERITANCE, REALIZATION, COMPOSITION, AGGREGATION o ASSOCIATION), from, to, via, multiplicity, confidence (HIGH, MEDIUM o LOW) y evidence. Usa ids de TypeInfo en from y to; via puede ser el nombre del atributo o null. evidence será null porque el enunciado no aporta evidencias del código fuente.
-- analysis y layout deben ser null.
+- analysis deben ser null.
 
 No reduzcas las propiedades estructurales de TypeInfo, FieldInfo, ConstructorInfo, MethodInfo ni TypeRef. Para propiedades opcionales no especificadas usa null; para colecciones usa [].

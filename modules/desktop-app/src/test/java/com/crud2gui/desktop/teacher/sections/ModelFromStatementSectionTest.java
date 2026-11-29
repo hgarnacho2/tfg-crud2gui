@@ -82,8 +82,7 @@ class ModelFromStatementSectionTest {
                                 {"kind": "COMPOSITION", "from": "Usuario", "to": "Producto",
                                  "via": "productos", "multiplicity": "0..*", "confidence": "HIGH", "evidence": null}
                             ],
-                            "analysis": null,
-                            "layout": null
+                            "analysis": null
                         }
                         """;
 

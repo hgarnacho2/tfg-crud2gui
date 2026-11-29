@@ -163,7 +163,7 @@ final class FileTypeExtractor {
         out.add(new TypeInfo(id, name, base.packageName(), kind,
                 visibility(td, Visibility.PACKAGE), modifiers(td),
                 enclosingId, superclass, interfaces, typeParams, annotations(td),
-                javadoc(td), loc(td), hasMain, fields, constructors, methods, constants));
+                javadoc(td), loc(td), hasMain, fields, constructors, methods, constants, false));
 
         for (TypeDeclaration<?> inner : nested) {
             extract(inner, id, base, out);

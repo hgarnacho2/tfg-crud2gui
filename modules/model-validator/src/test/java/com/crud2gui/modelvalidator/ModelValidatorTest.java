@@ -441,11 +441,11 @@ class ModelValidatorTest {
         TypeInfo expectedType = type("Gestor", "", TypeKind.CLASS, List.of(), List.of(), List.of(), false);
         TypeInfo actualType = type("demo.Gestor", "demo", TypeKind.CLASS, List.of(), List.of(), List.of(), false);
         ProjectModel expected = new ProjectModel("1.0", "Gestor", new SourceInfo(null, null, 0, List.of()),
-                List.of(expectedType), List.of(), null, null);
+                List.of(expectedType), List.of(), null);
         Analysis analysis = new Analysis(new ManagerCandidate("demo.Gestor", 8.0, Confidence.HIGH,
                 List.of("alcance")), List.of(), List.of(), true);
         ProjectModel actual = new ProjectModel("1.0", null, new SourceInfo(null, null, 0, List.of()),
-                List.of(actualType), List.of(), analysis, null);
+                List.of(actualType), List.of(), analysis);
 
         ModelValidator.Result structuralResult = ModelValidator.validate(expected, actual);
         var manager = ModelComparisonMain.managerSelection(expected, actual);
@@ -461,13 +461,13 @@ class ModelValidatorTest {
         TypeInfo expectedManager = type("Gestor", "", TypeKind.CLASS, List.of(), List.of(), List.of(), false);
         TypeInfo expectedAlternative = type("Alternativa", "", TypeKind.CLASS, List.of(), List.of(), List.of(), false);
         ProjectModel expected = new ProjectModel("1.0", "Gestor", new SourceInfo(null, null, 0, List.of()),
-                List.of(expectedManager, expectedAlternative), List.of(), null, null);
+                List.of(expectedManager, expectedAlternative), List.of(), null);
         Analysis analysis = new Analysis(new ManagerCandidate("demo.Alternativa", 4.0, Confidence.LOW,
                 List.of("colecciones")), List.of(), List.of(), false);
         ProjectModel actual = new ProjectModel("1.0", null, new SourceInfo(null, null, 0, List.of()),
                 List.of(type("demo.Gestor", "demo", TypeKind.CLASS, List.of(), List.of(), List.of(), false),
                         type("demo.Alternativa", "demo", TypeKind.CLASS, List.of(), List.of(), List.of(), false)),
-                List.of(), analysis, null);
+                List.of(), analysis);
 
         ModelValidator.Result structuralResult = ModelValidator.validate(expected, actual);
         var manager = ModelComparisonMain.managerSelection(expected, actual);
@@ -594,7 +594,7 @@ class ModelValidatorTest {
 
     private static ProjectModel model(List<TypeInfo> types, List<Relation> relations,
                                       List<String> warnings, Analysis analysis) {
-        return new ProjectModel("1.0", new SourceInfo(null, null, 0, warnings), types, relations, analysis, null);
+        return new ProjectModel("1.0", new SourceInfo(null, null, 0, warnings), types, relations, analysis);
     }
 
     private static ProjectModel collectionOperationsModel(List<MethodInfo> userMethods) {

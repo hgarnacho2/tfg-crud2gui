@@ -8,9 +8,9 @@ import java.util.List;
  * ==================================
  * 
  * Se compone de:
- * - tipos (nodos) → son las clases, interfaces, enumeraciones y otros tipos declarados en el proyecto
- * - relaciones (aristas) → representan las conexiones entre los tipos, como herencia, implementación o asociaciones
- * - análisis → contiene información derivada del proyecto, como la candidata a clase gestora y otros resultados del 
+ * - tipos (nodos) {@code TypeInfo} → son las clases, interfaces, enumeraciones y otros tipos declarados en el proyecto
+ * - relaciones (aristas) {@code Relation} → representan las conexiones entre los tipos, como herencia, implementación o asociaciones
+ * - análisis {@code Analysis} → contiene información derivada del proyecto, como la candidata a clase gestora y otros resultados del 
  *   análisis estático
  * 
  * <p><strong>Uso dual: Código + LLM</strong></p>

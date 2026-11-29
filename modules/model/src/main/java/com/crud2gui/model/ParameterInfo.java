@@ -3,9 +3,10 @@ package com.crud2gui.model;
 /**
  * Parámetro formal de un método o constructor en el metamodelo.
  *
- * <p>Esta clase inmutable registra la información de un parámetro individual, capturada
+ * <p>Registra la información de un parámetro individual, capturada
  * durante el análisis estático del código fuente con JavaParser. Se utiliza para representar
- * tanto parámetros ordinarios como parámetros de aridad variable (varargs).</p>
+ * tanto parámetros ordinarios como parámetros de aridad variable (varargs). 
+ * Los varargs son siempre los últimos en la lista de parámetros y se indican con tres puntos ({@code ...}).</p>
  *
  * <p><strong>Estructura del parámetro:</strong></p>
  * <ul>

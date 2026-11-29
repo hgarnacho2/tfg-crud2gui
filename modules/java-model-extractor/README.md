@@ -189,10 +189,16 @@ Los scripts calculan la raíz del proyecto a partir de su propia ubicación, por
 
 | Script | Acción |
 | --- | --- |
-| `script/install.sh` | Ejecuta `mvn install` para compilar, probar e instalar `java-model-extractor` y sus módulos requeridos en el repositorio local de Maven. No limpia `target`. |
+| `script/install.sh` | Ejecuta `mvn install`: compila, prueba y verifica `java-model-extractor` y sus módulos requeridos; después instala sus artefactos en el repositorio local de Maven. No limpia `target`. |
 | `script/test.sh` | Ejecuta `mvn test` para las pruebas de `common`, `model` y `java-model-extractor`. |
-| `script/verify.sh` | Ejecuta `mvn verify` para esos módulos: ejecuta las pruebas y completa las fases de verificación sin limpiar `target`. |
+| `script/verify.sh` | Ejecuta `mvn verify` para esos módulos: compila, ejecuta las pruebas y completa las fases de verificación sin instalar los artefactos en el repositorio local. No limpia `target`. |
 | `script/run.sh` | Compila y ejecuta el extractor sobre una carpeta con código Java. No instala dependencias salvo que se indique `--install`; las rutas de entrada y salida se interpretan desde el directorio actual. |
+
+`verify` y `install` recorren las fases del ciclo de vida de Maven hasta la fase indicada. Por tanto,
+`install` también ejecuta las fases de `verify` y añade la instalación de los artefactos generados en
+el repositorio local (`~/.m2/repository`), para que otros proyectos de la máquina puedan usarlos como
+dependencias. Usa `verify` para validar el módulo; usa `install` cuando necesites que otro proyecto
+local consuma la versión recién construida.
 
 Ejemplos desde la raíz del proyecto:
 

@@ -11,6 +11,7 @@
   </parent>
   <artifactId>crud2gui-model-validator</artifactId>
   <name>CRUD2GUI Model Validator</name>
+  <description>Comparación y validación de modelos de clases con reporte de divergencias.</description>
 
   <dependencies>
     <dependency>
@@ -22,6 +23,13 @@
       <groupId>com.fasterxml.jackson.core</groupId>
       <artifactId>jackson-databind</artifactId>
       <version>2.17.2</version>
+    </dependency>
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-simple</artifactId>
+      <version>2.0.16</version>
+      <scope>runtime</scope>
+      <optional>true</optional>
     </dependency>
     <dependency>
       <groupId>org.junit.jupiter</groupId>

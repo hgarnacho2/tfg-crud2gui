@@ -648,7 +648,7 @@ class ModelFromCodeSectionTest {
                 relation(RelationKind.INHERITANCE, electronic, product),
                 productState);
         ProjectModel model = new ProjectModel("1.0", null, null,
-                List.of(manager, user, product, electronic, state), relations, null, null);
+                List.of(manager, user, product, electronic, state), relations, null);
 
         assertEquals(relations, ClassDiagramView.filterDiagramRelations(model,
                 Set.of(manager.id(), user.id(), product.id(), electronic.id(), state.id())));

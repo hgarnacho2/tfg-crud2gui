@@ -37,8 +37,10 @@ public record TypeInfo(String id, String name, String packageName, TypeKind kind
 
     /**
      * Normaliza las listas: {@code null} se convierte en una lista vacia inmutable.
+     * Constructor canónico compacto
      */
     public TypeInfo {
+        //List.of() crea una lista vacia inmutable si la lista es null
         modifiers = modifiers == null ? List.of() : List.copyOf(modifiers);
         interfaces = interfaces == null ? List.of() : List.copyOf(interfaces);
         typeParameters = typeParameters == null ? List.of() : List.copyOf(typeParameters);

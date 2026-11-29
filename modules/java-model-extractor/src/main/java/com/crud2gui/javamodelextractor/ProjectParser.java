@@ -207,7 +207,7 @@ public final class ProjectParser {
         SourceInfo source = new SourceInfo(root.toString(), Instant.now().toString(), files.size(), warnings);
         
         // Retornar el modelo y las rutas encontradas para que la CLI pueda informar del análisis.
-        ProjectModel model = new ProjectModel(ProjectModel.CURRENT_SCHEMA, source, types, relations, analysis, null);
+        ProjectModel model = new ProjectModel(ProjectModel.CURRENT_SCHEMA, source, types, relations, analysis);
         List<String> analyzedFiles = new ArrayList<>(files.size());
         for (Path file : files) {
             analyzedFiles.add(root.relativize(file).toString().replace('\\', '/'));

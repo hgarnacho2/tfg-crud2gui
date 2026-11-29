@@ -1,5 +1,12 @@
 #!/usr/bin/env bash
-set -e
+set -euo pipefail
+
+header=""
+reset=""
+if [[ -t 1 && "${TERM:-}" != "dumb" && -z "${NO_COLOR:-}" ]]; then
+    header=$'\033[1;35m'
+    reset=$'\033[0m'
+fi
 
 # Resolver la raíz del módulo y del repositorio.
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -103,7 +110,7 @@ fi
 
 OUTPUT="${5:-}"
 
-echo "=== Analizando enunciado con $PROVIDER ($MODEL) ==="
+printf '\n%s[%s]%s\n' "$header" "Analizando enunciado con $PROVIDER ($MODEL)" "$reset"
 
 if [ -n "$OUTPUT" ]; then
     mvn -q compile exec:java -Dexec.args="analyze $PROVIDER $MODEL $PROMPT $STATEMENT $OUTPUT"
@@ -111,4 +118,4 @@ else
     mvn -q compile exec:java -Dexec.args="analyze $PROVIDER $MODEL $PROMPT $STATEMENT"
 fi
 
-echo "=== Análisis completado con éxito ==="
+printf '\n%s[%s]%s\n' "$header" "Análisis completado con éxito" "$reset"

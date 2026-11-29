@@ -4,7 +4,7 @@
   "title": "CRUD2GUI ProjectModel 1.0",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "expectedManagerId", "source", "types", "relations", "analysis", "layout"],
+  "required": ["schemaVersion", "expectedManagerId", "source", "types", "relations", "analysis"],
   "properties": {
     "schemaVersion": { "const": "1.0" },
     "expectedManagerId": { "type": ["string", "null"] },
@@ -22,12 +22,6 @@
     "analysis": {
       "oneOf": [
         { "$ref": "#/definitions/Analysis" },
-        { "type": "null" }
-      ]
-    },
-    "layout": {
-      "oneOf": [
-        { "$ref": "#/definitions/Layout" },
         { "type": "null" }
       ]
     }
@@ -317,26 +311,6 @@
         "score": { "type": "number" },
         "confidence": { "$ref": "#/definitions/Confidence" },
         "reasons": { "type": "array", "items": { "type": "string" } }
-      }
-    },
-    "Layout": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["positions"],
-      "properties": {
-        "positions": {
-          "type": "object",
-          "additionalProperties": { "$ref": "#/definitions/Point" }
-        }
-      }
-    },
-    "Point": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["x", "y"],
-      "properties": {
-        "x": { "type": "number" },
-        "y": { "type": "number" }
       }
     },
     "TypeKind": {

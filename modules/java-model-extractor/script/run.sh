@@ -1,6 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+header=""
+reset=""
+if [[ -t 1 && "${TERM:-}" != "dumb" && -z "${NO_COLOR:-}" ]]; then
+    header=$'\033[1;34m'
+    reset=$'\033[0m'
+fi
+
+printf '\n%s[%s]%s\n' "$header" "Ejecutando java-model-extractor" "$reset"
+
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 module_dir=$(cd -- "$script_dir/.." && pwd)
 project_root=$(cd -- "$script_dir/../../.." && pwd)
@@ -26,14 +35,8 @@ for arg in "$@"; do
 done
 
 usage() {
-    local header="" error_header="" reset=""
-    if [[ -t 2 && "${TERM:-}" != "dumb" && -z "${NO_COLOR:-}" ]]; then
-        header=$'\033[1;36m'
-        error_header=$'\033[1;31m'
-        reset=$'\033[0m'
-    fi
     if [[ -n "${1:-}" ]]; then
-        printf '\n%sError%s\n  %s\n\n' "$error_header" "$reset" "$1" >&2
+        printf '\n%sError%s\n  %s\n\n' "$header" "$reset" "$1" >&2
     fi
     cat >&2 <<USAGE
 ${header}Uso${reset}
@@ -109,14 +112,6 @@ if [[ "$output_arg_provided" == "true" && ! "$output_arg" =~ \.[jJ][sS][oO][nN]$
     usage "La ruta de salida debe terminar en .json: $output_arg"
 fi
 
-header="" reset=""
-if [[ -t 1 && "${TERM:-}" != "dumb" && -z "${NO_COLOR:-}" ]]; then
-    header=$'\033[1;32m'
-    reset=$'\033[0m'
-fi
-
-printf '\n%sAnalizando código java ...%s\n\n' "$header" "$reset"
-
 maven=(mvn)
 if [[ "$show_info" == "true" ]]; then
     maven+=("-Dorg.slf4j.simpleLogger.defaultLogLevel=info")
@@ -140,3 +135,4 @@ fi
     "-Dcrud2gui.extractor.install=$install_dependencies" \
     "-Dcrud2gui.extractor.verbose=$show_info" \
     compile exec:java "-Dexec.args=$exec_args"
+printf '\n%s[%s]%s\n' "$header" "Ejecucion completada" "$reset"

@@ -1,6 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+header=""
+reset=""
+if [[ -t 1 && "${TERM:-}" != "dumb" && -z "${NO_COLOR:-}" ]]; then
+    header=$'\033[1;34m'
+    reset=$'\033[0m'
+fi
+
+printf '\n%s[%s]%s\n' "$header" "Validando modelo" "$reset"
+
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 module_dir=$(cd -- "$script_dir/.." && pwd)
 project_root=$(cd -- "$script_dir/../../.." && pwd)
@@ -68,3 +77,4 @@ if [[ "$install_dependencies" == "true" ]]; then
     mvn -f "$project_root/pom.xml" -pl modules/model-validator -am -DskipTests install
 fi
 mvn -f "$module_dir/pom.xml" exec:java "-Dexec.args=$exec_args"
+printf '\n%s[%s]%s\n' "$header" "Ejecucion completada" "$reset"

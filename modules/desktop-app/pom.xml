@@ -11,6 +11,7 @@
   </parent>
   <artifactId>crud2gui-desktop-app</artifactId>
   <name>CRUD2GUI Desktop App</name>
+  <description>Interfaz gráfica de escritorio con JavaFX para validación de modelos OOP mediante inferencia y análisis estático.</description>
 
   <properties>
     <javafx.version>21.0.2</javafx.version>

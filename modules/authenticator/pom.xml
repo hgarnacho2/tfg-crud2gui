@@ -11,6 +11,7 @@
   </parent>
   <artifactId>crud2gui-authenticator</artifactId>
   <name>CRUD2GUI Authenticator</name>
+  <description>Autenticación OAuth con PKCE mediante MSAL4J para integración con Azure Entra ID.</description>
 
   <properties>
     <msal4j.version>1.19.1</msal4j.version>

@@ -70,7 +70,7 @@ REGLAS DE EVIDENCIA
 2. Para datos opcionales desconocidos usa null y para listas vacías [].
 3. El id de cada clase es su nombre simple y packageName es "". Ese mismo id es el qualifiedName en las referencias a clases del proyecto.
 4. En TypeRef, projectType es true solo para clases del proyecto; en primitivos y tipos de biblioteca es false y qualifiedName es null. Conserva los argumentos genéricos y arrayDimensions.
-5. location, analysis y layout son null: el origen es texto, no código. hasMainMethod es false.
+5. location, analysis son null: el origen es texto, no código. hasMainMethod es false.
 6. Devuelve exclusivamente un objeto JSON válido: sin Markdown, comentarios, texto antes o después ni bloques de código.
 
 ESQUEMA DE SALIDA

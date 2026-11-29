@@ -11,6 +11,7 @@
   </parent>
   <artifactId>crud2gui-java-model-extractor</artifactId>
   <name>crud2gui Java Model Extractor</name>
+  <description>Extrae el modelo de clases desde código Java mediante análisis estático con JavaParser.</description>
 
   <dependencies>
     <dependency>

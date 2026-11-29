@@ -17,8 +17,7 @@ class ProjectModelSchemaTest {
               "source": {"root": null, "generatedAt": null, "filesParsed": 0, "warnings": []},
               "types": [],
               "relations": [],
-              "analysis": null,
-              "layout": null
+              "analysis": null
             }
             """;
 
@@ -31,10 +30,18 @@ class ProjectModelSchemaTest {
     @Test
     void rejectsMissingRequiredProperty() {
         String invalid = """
-                {"schemaVersion":"1.0","source":{},"types":[],"relations":[],"analysis":null,"layout":null}
+                {"schemaVersion":"1.0","source":{},"types":[],"relations":[],"analysis":null}
                 """;
 
         assertThrows(IOException.class, () -> ProjectModelSchema.validate(invalid));
+    }
+
+    @Test
+    void rejectsRemovedLayoutProperty() {
+        String legacy = VALID_EMPTY_MODEL.replace("\"analysis\": null",
+                "\"analysis\": null, \"layout\": null");
+
+        assertThrows(IOException.class, () -> ProjectModelSchema.validate(legacy));
     }
 
     @Test

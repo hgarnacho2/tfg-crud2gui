@@ -13,6 +13,7 @@
 
     <artifactId>common</artifactId>
     <name>crud2gui Common</name>
+    <description>Utilidades compartidas y funciones auxiliares utilizadas por todos los módulos.</description>
 
     <dependencies>
         <!-- Opcional: no se propaga; cada modulo que use PdfTextExtractor debe declararla. -->

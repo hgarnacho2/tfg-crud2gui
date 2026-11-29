@@ -55,6 +55,6 @@ FORMATO Y ESQUEMA
 3. El id de una clase es su nombre simple; packageName es "" y qualifiedName de referencias a clases del proyecto es ese mismo id.
 4. En TypeRef, projectType es true solo para clases del proyecto. En primitivos y bibliotecas es false y qualifiedName es null. Conserva argumentos genericos y arrayDimensions.
 5. javadoc es siempre null en tipos, campos, metodos y constantes.
-6. location, analysis y layout son null; el origen es texto. hasMainMethod es false.
+6. location, analysis son null; el origen es texto. hasMainMethod es false.
 7. El campo schemaVersion y el resto de la estructura deben seguir este esquema:
 {{PROJECT_MODEL_JSON_SCHEMA}}

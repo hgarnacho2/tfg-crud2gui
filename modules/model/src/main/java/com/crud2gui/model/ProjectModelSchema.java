@@ -175,7 +175,7 @@ public final class ProjectModelSchema {
      * Esta separación permite proporcionar mensajes de error claros para problemas de formato
      * (responsabilidad de este método) versus problemas semánticos (responsabilidad de ModelIO).</p>
      *
-     * <p><strong>Qué se valida:</strong></p>
+     * <p><strong>Se valida:</strong></p>
      * <ul>
      *   <li>✓ Sintaxis JSON válida (paréntesis, comillas, comas correctas)</li>
      *   <li>✓ Estructura de objeto (no es array, null ni valor primitivo)</li>
@@ -186,7 +186,7 @@ public final class ProjectModelSchema {
      *   <li>✓ Restricciones de claves desconocidas (rechaza propiedades no declaradas en raíz)</li>
      * </ul>
      *
-     * <p><strong>Qué NO se valida (responsabilidad de ModelIO/ModelValidator):</strong></p>
+     * <p><strong>NO se valida (responsabilidad de ModelIO/ModelValidator):</strong></p>
      * <ul>
      *   <li>✗ Referencias semánticas: type.id existe en types (TypeInfo)</li>
      *   <li>✗ Consistencia de relaciones: from y to son tipos válidos</li>
@@ -194,8 +194,7 @@ public final class ProjectModelSchema {
      *   <li>✗ Lógica de modelo: el atributo {@code manager} contiene un tipo válido</li>
      * </ul>
      *
-     * @param json cadena que contiene presuntamente un objeto JSON conforme al esquema
-     *             ProjectModel 1.0
+     * @param json cadena que contiene un objeto JSON probablementeconforme al esquema ProjectModel 1.0
      * @throws IOException si el texto no es JSON válido, no contiene un objeto JSON,
      *                     o el objeto no cumple las restricciones del esquema
      *

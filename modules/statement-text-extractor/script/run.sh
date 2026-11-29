@@ -1,6 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+header=""
+reset=""
+if [[ -t 1 && "${TERM:-}" != "dumb" && -z "${NO_COLOR:-}" ]]; then
+    header=$'\033[1;34m'
+    reset=$'\033[0m'
+fi
+
+printf '\n%s[%s]%s\n' "$header" "Extrayendo texto del PDF" "$reset"
+
 # --- Rutas derivadas de la ubicación del propio script (no dependen del directorio actual) ---
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 pdf_dir=$(cd -- "$script_dir/.." && pwd)
@@ -64,3 +73,4 @@ fi
 mvn -q -f "$pdf_dir/pom.xml" compile exec:java -e \
     "-Dexec.mainClass=$main_class" \
     "-Dexec.args=\"$input_pdf\" \"$output_txt\" \"$filtered_txt\""
+printf '\n%s[%s]%s\n' "$header" "Ejecucion completada" "$reset"

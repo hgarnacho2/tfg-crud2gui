@@ -1,9 +1,31 @@
 #!/usr/bin/env bash
-set -e
+set -euo pipefail
 
-echo "=== Compilando e instalando el modulo statement-analyzer ==="
-# Como el script esta en scripts/ dentro de statement-analyzer, subimos dos niveles para llegar a la raiz del proyecto
-cd "$(dirname "$0")/.."
+header=""
+reset=""
+if [[ -t 1 && "${TERM:-}" != "dumb" && -z "${NO_COLOR:-}" ]]; then
+    header=$'\033[1;35m'
+    reset=$'\033[0m'
+fi
+
+# Extrae la descripcion del pom.xml
+get_module_description() {
+    local pom_file="$1"
+    if [[ -f "$pom_file" ]]; then
+        grep -oP '(?<=<description>).*?(?=</description>)' "$pom_file" | head -1
+    fi
+}
+
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+module_dir="$(cd -- "$script_dir/.." && pwd)"
+pom_file="$module_dir/pom.xml"
+description=$(get_module_description "$pom_file" || echo "")
+printf '\n%s[%s]%s\n' "$header" "Compilando e instalando el módulo statement-analyzer" "$reset"
+if [[ -n "$description" ]]; then
+    printf '%s%s%s\n' "$header" "$description" "$reset"
+fi
+
+cd "$module_dir"
 mvn clean install
 
-echo "=== Instalacion completada con exito ==="
+printf '\n%s[%s]%s\n' "$header" "Instalación completada con éxito" "$reset"

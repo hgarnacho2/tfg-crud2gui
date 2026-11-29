@@ -50,8 +50,8 @@ public final class ModelValidator {
      *
      * <p>El modelo esperado se interpreta como contrato minimo: se exigen sus tipos, atributos,
      * constructores, metodos y relaciones, pero se permiten miembros adicionales. Las visibilidades
-     * nulas significan que el enunciado no las especifica. Se ignoran metadatos de origen, analisis,
-     * layout y lanzadores. La diferencia entre composicion y agregacion
+     * nulas significan que el enunciado no las especifica. Se ignoran metadatos de origen, analisis
+     * y lanzadores. La diferencia entre composicion y agregacion
      * se informa como advertencia porque no siempre puede determinarse a partir del codigo Java.</p>
      *
      * @param expected modelo derivado del enunciado

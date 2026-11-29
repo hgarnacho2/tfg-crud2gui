@@ -114,7 +114,9 @@ public enum RelationKind {
     REALIZATION,
     
     /** Composición: la parte la crea el todo y no se recibe de fuera (rombo relleno en UML).
-     * Ejemplo: Casa contiene Habitaciones que no pueden existir sin la Casa. */
+     * Ejemplo: Casa contiene Habitaciones que no pueden existir sin la Casa. Hay una dependencia 
+     * fuerte entre el todo y la parte. DEpendencia existencial
+    */
     COMPOSITION,
     
     /** Agregación: relación "contiene" pero sin ciclo de vida (rombo vacío en UML).
