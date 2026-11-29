@@ -1360,6 +1360,29 @@ Después, `ProjectModelSchema.validate(json)` contrasta la cadena resultante con
 - Valores enumerados válidos (por ejemplo, visibilidad `PUBLIC`, `PROTECTED`, `PACKAGE` o `PRIVATE`)
 - Restricciones de longitud, formato y estructura
 
+**JSON Schema Draft 7: especificación utilizada.** JSON Schema es un estándar abierto (publicado en [json-schema.org](https://json-schema.org)) que define un lenguaje de esquemas JSON para validar la estructura, tipos de datos y restricciones de documentos JSON sin necesidad de deserializarlos a objetos Java. Draft 7 es una versión estable ampliamente soportada que fue publicada en 2018 y proporciona las siguientes capacidades:
+
+- **Propiedades requeridas vs opcionales**: Define qué campos DEBEN estar presentes y cuáles son opcionales
+- **Tipos de datos**: Especifica el tipo JSON esperado (string, number, boolean, array, object, null)
+- **Restricciones de forma**: 
+  - Longitud (minLength, maxLength para strings)
+  - Tamaño de arrays (minItems, maxItems)
+  - Valores numéricos (minimum, maximum)
+  - Enumeraciones (enum: valores permitidos)
+  - Expresiones regulares (pattern)
+- **Esquemas anidados**: Define recursivamente la estructura de objetos anidados (properties) y elementos de arrays (items)
+- **Claves desconocidas**: Puede rechazar propiedades no declaradas (additionalProperties: false)
+- **Composición de esquemas**: Permite combinar esquemas (allOf para "debe cumplir todos", anyOf para "al menos uno", oneOf para "exactamente uno")
+- **Descriptores**: Incluye campos informativos (title, description) para documentar el propósito de cada propiedad
+
+En CRUD2GUI, el archivo `project-model-v1.schema.json` define:
+- Que `ProjectModel` es un objeto con campos obligatorios: `schemaVersion`, `types`, `relationships`, `manager`, `analysis`
+- Que `types` es un array con al menos un elemento, donde cada elemento es un objeto `TypeInfo`
+- Que cada `TypeInfo` contiene `id` (string no vacío), `kind` (enum: CLASS, INTERFACE, ENUM), `visibility` (enum), `modifiers` (array), `fields` (array), `methods` (array), `constructors` (array)
+- Restricciones similares para campos anidados: `FieldInfo`, `MethodInfo`, `ParameterInfo`, `TypeRef`, etc.
+
+**Ventaja de la validación con esquema:** Esta aproximación separa la responsabilidad de validación de formato (JSON Schema) de la responsabilidad de deserialización (Jackson). El esquema detecta errores a nivel de estructura antes de intentar convertir el JSON a objetos Java, proporcionando mensajes de error claros y específicos sobre qué restricción incumple el JSON (por ejemplo, "field 'schemaVersion' is missing" o "value 'INVALID' is not in enum [PUBLIC, PROTECTED, PACKAGE, PRIVATE]"). Si el esquema pasa, se garantiza que Jackson puede proceder sin sorpresas.
+
 Si el JSON cumple el esquema, `validate()` finaliza sin excepciones. Si incumple alguna restricción, `validate()` lanza una `IOException` con los detalles de validación (qué regla falló, en qué propiedad, etc.).
 
 **Responsabilidades y flujo de control:** `toJson()` propaga cualquier `IOException` que lance `validate()`. Esto significa que `ModelIO.toJson()` solo devuelve el JSON si la validación termina correctamente; si falla, lanza la excepción hacia quien la invoca. El archivo **nunca se guarda** si la validación incumple el esquema, impidiendo que se persista un JSON inválido.
