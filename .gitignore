@@ -4,5 +4,17 @@
 
 /data/*
 !/data/1-statement/
+!/data/2-statement_text/
+!/data/3-statement_text_filtered/
+!/data/5-statement_infered_model/
+!/data/5-statement_infered_model_verified/
 !/data/4-prompt/
 !/data/7-java_code/
+/data/2-statement_text/*
+!/data/2-statement_text/.gitkeep
+/data/3-statement_text_filtered/*
+!/data/3-statement_text_filtered/.gitkeep
+/data/5-statement_infered_model/*
+!/data/5-statement_infered_model/.gitkeep
+/data/5-statement_infered_model_verified/*
+!/data/5-statement_infered_model_verified/.gitkeep
