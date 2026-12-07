@@ -1,13 +1,12 @@
 package com.crud2gui.model;
 
 /**
- * ==================================
- * Arista del grafo de tipos
+ * <p>Arista del grafo de tipos</p>
  * ==================================
  * 
- * Representa una relación entre dos tipos del proyecto. Las relaciones son la información
+ * <p>Representa una relación entre dos tipos del proyecto. Las relaciones son la información
  * secundaria del modelo: mientras que {@link TypeInfo} representa los nodos (clases, interfaces, enumeraciones),
- * {@code Relation} representa las aristas (herencia, implementación, asociación, agregación, composición).
+ * {@code Relation} representa las aristas (herencia, implementación, asociación, agregación, composición).</p>
  *
  * <p><strong>Estructura de una relación:</strong></p>
  * <ul>

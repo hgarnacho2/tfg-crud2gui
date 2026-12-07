@@ -104,3 +104,7 @@ esta disponible, se omiten en vez de fallar.
 * **Reintentos**: 3 intentos con espera exponencial ante 429/500/502/503/504. No se reintentan 4xx ni timeouts.
 * Si la respuesta no es un objeto JSON valido (o trae texto antes o despues) se guarda tal cual en
   `<salida>.invalid.txt` para no perder la llamada.
+
+## Javadoc
+
+Ejecuta `script/generate-javadoc.sh` para generar la documentación HTML, incluidas las clases package-private, y copiarla a `docs/`. El índice es `docs/index.html`.

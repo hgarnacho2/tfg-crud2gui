@@ -62,8 +62,8 @@ class DotEnvTest {
 
     @Test
     void redactsSecretValuesFromDiagnosticOutput() {
-        assertEquals("<redacted>", DotEnv.diagnosticValue("GROQ_API_KEY", "secret-value"));
-        assertEquals("<redacted>", DotEnv.diagnosticValue("AZURE_CLIENT_SECRET", "secret-value"));
+        assertEquals("<hidden>", DotEnv.diagnosticValue("GROQ_API_KEY", "secret-value"));
+        assertEquals("<hidden>", DotEnv.diagnosticValue("AZURE_CLIENT_SECRET", "secret-value"));
         assertEquals("INFO", DotEnv.diagnosticValue("LOG_LEVEL", " INFO "));
     }
 }

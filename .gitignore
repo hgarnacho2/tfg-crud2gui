@@ -1,6 +1,7 @@
 # Credenciales locales
 .env.private
 /dist/
+/target/
 
 /data/*
 !/data/1-statement/
@@ -10,6 +11,8 @@
 !/data/5-statement_infered_model_verified/
 !/data/4-prompt/
 !/data/7-java_code/
+!/data/8-java_code_model/
+!/data/9-model_validation/
 /data/2-statement_text/*
 !/data/2-statement_text/.gitkeep
 /data/3-statement_text_filtered/*
@@ -18,3 +21,7 @@
 !/data/5-statement_infered_model/.gitkeep
 /data/5-statement_infered_model_verified/*
 !/data/5-statement_infered_model_verified/.gitkeep
+/data/8-java_code_model/*
+!/data/8-java_code_model/.gitkeep
+/data/9-model_validation/*
+!/data/9-model_validation/.gitkeep

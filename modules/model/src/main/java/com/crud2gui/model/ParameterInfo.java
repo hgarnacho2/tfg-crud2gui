@@ -45,11 +45,11 @@ package com.crud2gui.model;
  * <p><strong>Uso en el metamodelo:</strong></p>
  * <ul>
  *   <li>Almacenado en {@link MethodInfo#parameters()} para métodos y constructores.</li>
- *   <li>Utilizado por {@link com.crud2gui.modelvalidator.ModelValidator} para comparar
+ *   <li>Utilizado por {@code com.crud2gui.modelvalidator.ModelValidator} para comparar
  *       firmas de métodos entre modelos esperado y actual.</li>
  *   <li>Contribuye a la generación de código CRUD: parámetros ordinarios se mapean
  *       directamente, mientras que varargs facilitan operaciones sobre colecciones.</li>
- *   <li>Visualizado en {@link com.crud2gui.desktop.ui.ClassDiagramView} como parte
+ *   <li>Visualizado en {@code com.crud2gui.desktop.ui.ClassDiagramView} como parte
  *       de la firma de métodos en el diagrama UML.</li>
  * </ul>
  *
@@ -70,6 +70,6 @@ package com.crud2gui.model;
  *
  * @see TypeRef para más detalles sobre la representación de tipos
  * @see MethodInfo para métodos que portan estos parámetros
- * @see com.crud2gui.javamodelextractor.FileTypeExtractor para la extracción de parámetros
+ * @see {@code com.crud2gui.javamodelextractor.FileTypeExtractor} para la extracción de parámetros
  */
 public record ParameterInfo(String name, TypeRef type, boolean varargs) { }

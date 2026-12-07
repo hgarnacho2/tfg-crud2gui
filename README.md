@@ -34,3 +34,11 @@ de ejecución y sus antecesores.
 Si el archivo no puede leerse, el desplegable muestra un error.
 La consulta y el filtrado utilizan la misma ruta. Tras editar el archivo,
 vuelve a desplegarlo para consultar su contenido actualizado.
+
+## Javadoc global
+
+Desde la raíz del proyecto, ejecuta `bash script/generate-javadoc.sh` para
+generar la documentación HTML agregada de todos los módulos Maven. El resultado
+se copia a `docs/javadoc/`; abre `docs/javadoc/index.html` para ver el índice de
+módulos y paquetes. Desde ahí puedes acceder al índice completo generado por
+Javadoc.

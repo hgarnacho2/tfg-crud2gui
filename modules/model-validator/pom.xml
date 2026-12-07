@@ -10,7 +10,7 @@
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>crud2gui-model-validator</artifactId>
-  <name>CRUD2GUI Model Validator</name>
+  <name>crud2gui Model Validator</name>
   <description>Comparación y validación de modelos de clases con reporte de divergencias.</description>
 
   <dependencies>

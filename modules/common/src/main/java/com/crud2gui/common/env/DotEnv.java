@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -12,12 +13,40 @@ import java.util.Map;
  * Lee ficheros {@code .env} y resuelve configuración desde variables de entorno,
  * propiedades Java y ficheros públicos y privados del proyecto.
  *
+ * <p>Para {@link #getStringVar(String, String)}, la precedencia efectiva, de mayor a menor,
+ * es: variable de entorno del sistema, propiedad Java, {@code .env.private},
+ * {@code .env.public} y valor predeterminado. Los ficheros se cargan primero en el orden
+ * público y después privado, por lo que el privado sobrescribe claves repetidas.</p>
+ *
  * <p>Al combinar ficheros, se procesan en el orden recibido y los posteriores
  * sobrescriben las claves anteriores.</p>
+ *
+ * <p>Las propiedades Java se establecen al iniciar la JVM con opciones como
+ * {@code -DCLAVE=valor}, antes de {@code -jar} o del nombre de la clase principal.
+ * No son argumentos de {@code main(String[])}: si se colocan después del JAR o de la clase,
+ * llegan a {@code args} y no a {@link System#getProperty(String)}. En un IDE deben configurarse
+ * como argumentos de la máquina virtual.</p>
+ *
+ * <pre>{@code java -DCLAVE=valor -jar app.jar}</pre>
  */
 public final class DotEnv {
 
     private DotEnv() { }
+
+    private static final List<String> SENSITIVE_KEY_MARKERS = List.of(
+            "KEY", 
+            "TOKEN", 
+            "SECRET", 
+            "PASSWORD", 
+            "CREDENTIAL", 
+            "PRIVATE", 
+            "LOGIN", 
+            "AUTH", 
+            "ACCESS", 
+            "SIGNATURE", 
+            "ENCRYPTION", 
+            "API"
+    );
 
     private static Boolean debugEnabledCache = null;
 
@@ -65,21 +94,27 @@ public final class DotEnv {
     /**
      * Resuelve una propiedad de texto siguiendo su precedencia de configuración.
      * Busca primero en las variables de entorno del sistema, después en propiedades Java
-     * {@code -D}, luego en {@code .env.public} y {@code .env.private}, y finalmente usa el valor
-     * predeterminado. Los valores encontrados se devuelven sin espacios exteriores.
+     * {@code -D}, luego en {@code .env.private} y {@code .env.public}, y finalmente usa el valor
+     * predeterminado. Ambos valores de entorno y de Java se ignoran si son nulos o están en blanco.
+     * Los ficheros se combinan leyendo primero {@code .env.public} y después
+     * {@code .env.private}; por eso, si una clave aparece en ambos, prevalece la privada.
+     * Los valores encontrados en las fuentes se devuelven sin espacios exteriores; el valor
+     * predeterminado se devuelve tal como se proporciona. Si la clave privada repetida está en
+     * blanco, se considera ausente y se usa el valor predeterminado, no el público.
      *
      * @param clave nombre de la propiedad
-     * @param defaultValue valor usado si la clave no aparece o está vacía en todas las fuentes
+     * @param defaultValue valor de reserva si ninguna fuente proporciona un valor no vacío
      * @return valor configurado o {@code defaultValue}
      */
     public static String getStringVar(String clave, String defaultValue) {
+        //Leemos del sistema operativo y de las propiedades Java primero
         String envVal = System.getenv(clave);
         if (envVal != null && !envVal.isBlank()) {
             logDebug("Clave '" + clave + "' encontrada en variable de entorno del S.O. Valor: '"
                     + diagnosticValue(clave, envVal) + "'");
             return envVal.trim();
         }
-
+        //Leemos de las propiedades Java (-D)
         String propVal = System.getProperty(clave);
         if (propVal != null && !propVal.isBlank()) {
             logDebug("Clave '" + clave + "' encontrada en propiedad del sistema Java (-D). Valor: '"
@@ -88,6 +123,7 @@ public final class DotEnv {
         }
 
         try {
+            //Leemos de los ficheros del proyecto .env.public y .env.private
             Path resolvedDir = resolveProjectDefaultsDir();
             Path publicFile = resolvedDir.resolve(".env.public");
             Path privateFile = resolvedDir.resolve(".env.private");
@@ -116,21 +152,31 @@ public final class DotEnv {
         return defaultValue;
     }
 
+    /**
+     * Prepara un valor para su inclusión en mensajes de diagnóstico, ocultándolo cuando el nombre
+     * de la clave indica que puede contener información sensible.
+     *
+     * @param key nombre de la clave asociada al valor
+     * @param value valor que se va a mostrar
+     * @return {@code "null"} si el valor es nulo, {@code "<hidden>"} si la clave parece sensible
+     *         o el valor sin espacios al principio ni al final en los demás casos
+     */
     static String diagnosticValue(String key, String value) {
         if (value == null) {
             return "null";
         }
         String normalizedKey = key == null ? "" : key.toUpperCase(Locale.ROOT);
-        boolean sensitive = normalizedKey.contains("KEY") || normalizedKey.contains("TOKEN")
-                || normalizedKey.contains("SECRET") || normalizedKey.contains("PASSWORD")
-                || normalizedKey.contains("CREDENTIAL") || normalizedKey.contains("PRIVATE");
-        return sensitive ? "<redacted>" : value.trim();
+        // Si la clave contiene cualquiera de los marcadores de sensibilidad, ocultamos el valor
+        boolean sensitive = SENSITIVE_KEY_MARKERS.stream().anyMatch(normalizedKey::contains);
+        return sensitive ? "<hidden>" : value.trim();
     }
 
     /**
      * Resuelve una propiedad como booleano usando {@link #getStringVar(String, String)}.
-     * Si no encuentra valor, devuelve el predeterminado; si lo encuentra, aplica
-     * {@link Boolean#parseBoolean(String)}.
+     * Aplica la misma precedencia de fuentes. Si no encuentra un valor no vacío, devuelve el
+     * predeterminado; de lo contrario, aplica {@link Boolean#parseBoolean(String)}, que solo
+     * considera {@code true} (sin distinguir mayúsculas) como verdadero y convierte cualquier
+     * otro valor no vacío en {@code false}.
      *
      * @param clave nombre de la propiedad
      * @param defaultValue valor usado si la clave no está configurada

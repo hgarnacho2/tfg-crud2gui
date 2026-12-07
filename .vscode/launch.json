@@ -6,8 +6,9 @@
             "name": "CRUD2GUI Desktop",
             "request": "launch",
             "mainClass": "com.crud2gui.desktop.Crud2GuiDesktopApp",
+            "vmArgs": "--enable-native-access=javafx.graphics",
             "windows": {
-                "vmArgs": "-Dprism.order=sw"
+                "vmArgs": "--enable-native-access=javafx.graphics -Dprism.order=sw"
             }
         }
     ]

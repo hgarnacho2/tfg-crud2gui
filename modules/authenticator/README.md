@@ -150,3 +150,7 @@ modules/authenticator/script/test.sh
 ```
 
 Las pruebas son unitarias: no abren el navegador ni autentican contra Entra. El test de claims usa un JWT sintético para comprobar la extracción del payload; la autenticidad del token corresponde a MSAL.
+
+## Javadoc
+
+Ejecuta `script/generate-javadoc.sh` para generar la documentación HTML, incluidas las clases package-private, y copiarla a `docs/`. El índice es `docs/index.html`.

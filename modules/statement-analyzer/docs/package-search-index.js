@@ -1,0 +1,1 @@
+packageSearchIndex = [{"l":"All Packages","u":"allpackages-index.html","k":"18"},{"l":"com.crud2gui.statementanalyzer"},{"l":"com.crud2gui.statementanalyzer.client"},{"l":"com.crud2gui.statementanalyzer.exception"},{"l":"com.crud2gui.statementanalyzer.model"},{"l":"com.crud2gui.statementanalyzer.prompt"}];updateSearchResults();

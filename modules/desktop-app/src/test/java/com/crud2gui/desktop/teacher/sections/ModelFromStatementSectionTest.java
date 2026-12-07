@@ -410,18 +410,26 @@ class ModelFromStatementSectionTest {
         workflow.recordConfirmedStatementModel(reviewed);
         FakeProvider provider = new FakeProvider();
 
-        ModelFromStatementSection section = onFx(() -> {
-            ModelFromStatementSection created = new ModelFromStatementSection(owner -> null, owner -> null,
-                (owner, current) -> null, List.of(provider), directory.resolve("output"), workflow);
-            StackPane root = new StackPane(created);
-            new Scene(root, 1200, 900);
-            root.applyCss();
-            root.layout();
-            return created;
-        });
+        String oldReviewOutput = System.getProperty("STATEMENT_REVIEW_OUTPUT_DIR");
+        ModelFromStatementSection section;
+        try {
+            System.setProperty("STATEMENT_REVIEW_OUTPUT_DIR", directory.toString());
+            section = onFx(() -> {
+                ModelFromStatementSection created = new ModelFromStatementSection(owner -> null, owner -> null,
+                    (owner, current) -> null, List.of(provider), directory.resolve("output"), workflow);
+                StackPane root = new StackPane(created);
+                new Scene(root, 1200, 900);
+                root.applyCss();
+                root.layout();
+                return created;
+            });
+            Label reviewStatus = onFx(() -> (Label) section.lookup("#model-statement-refine-status"));
+            awaitStatus(reviewStatus, "Modelo revisado restaurado");
+        } finally {
+            if (oldReviewOutput == null) System.clearProperty("STATEMENT_REVIEW_OUTPUT_DIR");
+            else System.setProperty("STATEMENT_REVIEW_OUTPUT_DIR", oldReviewOutput);
+        }
 
-        Label reviewStatus = onFx(() -> (Label) section.lookup("#model-statement-refine-status"));
-        awaitStatus(reviewStatus, "Modelo revisado restaurado");
         onFx(() -> {
             assertEquals(reviewed.getFileName().toString(),
                 ((Label) section.lookup("#model-statement-output-filename")).getText());
@@ -438,7 +446,10 @@ class ModelFromStatementSectionTest {
             ((Button) section.lookup("#model-statement-confirm-model")).fire();
             assertTrue(Files.isRegularFile(reviewed));
             assertEquals(MODEL_JSON, Files.readString(reviewed));
-            assertTrue(Files.isRegularFile(directory.resolve("modelo-generado-revisado_1.json")));
+            assertTrue(Files.isRegularFile(directory.resolve("modelo-generado-revisado_1.json")),
+                () -> "Estado: " + ((Label) section.lookup("#model-statement-refine-status")).getText()
+                    + "; carpeta: "
+                    + ((Label) section.lookup("#model-statement-review-output-folder")).getText());
             return null;
         });
         }
@@ -1012,7 +1023,14 @@ class ModelFromStatementSectionTest {
         assertTrue(refineStep.isDisabled());
 
         selectedLocalModel.set(localModel.toFile());
-        localModelButton.fire();
+        String oldReviewOutput = System.getProperty("STATEMENT_REVIEW_OUTPUT_DIR");
+        try {
+            System.setProperty("STATEMENT_REVIEW_OUTPUT_DIR", directory.toString());
+            localModelButton.fire();
+        } finally {
+            if (oldReviewOutput == null) System.clearProperty("STATEMENT_REVIEW_OUTPUT_DIR");
+            else System.setProperty("STATEMENT_REVIEW_OUTPUT_DIR", oldReviewOutput);
+        }
         assertTrue(generationStatus.getText().contains("Modelo local cargado correctamente"));
         assertEquals(localModel.getFileName().toString(),
             ((Label) section.lookup("#model-statement-output-filename")).getText());

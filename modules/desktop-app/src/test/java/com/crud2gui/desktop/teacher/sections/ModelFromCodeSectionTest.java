@@ -679,7 +679,7 @@ class ModelFromCodeSectionTest {
     private static TypeInfo type(String id, String name, TypeKind kind) {
         return new TypeInfo(id, name, "demo", kind, Visibility.PUBLIC, List.of(),
                 null, null, List.of(), List.of(), List.of(), null, null, false,
-                List.of(), List.of(), List.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), false);
     }
 
     private static Relation relation(RelationKind kind, TypeInfo from, TypeInfo to) {

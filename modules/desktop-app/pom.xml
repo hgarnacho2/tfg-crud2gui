@@ -103,6 +103,9 @@
         <version>0.0.8</version>
         <configuration>
           <mainClass>com.crud2gui.desktop.Crud2GuiDesktopApp</mainClass>
+          <options>
+            <option>--enable-native-access=javafx.graphics</option>
+          </options>
         </configuration>
       </plugin>
     </plugins>
@@ -125,8 +128,27 @@
             <groupId>org.openjfx</groupId>
             <artifactId>javafx-maven-plugin</artifactId>
             <configuration>
-              <options>
+              <options combine.children="append">
                 <option>-Dprism.order=${prism.order}</option>
+              </options>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+    <profile>
+      <id>jdk-23-unsafe-warning</id>
+      <activation>
+        <jdk>[23,)</jdk>
+      </activation>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.openjfx</groupId>
+            <artifactId>javafx-maven-plugin</artifactId>
+            <configuration>
+              <options combine.children="append">
+                <option>--sun-misc-unsafe-memory-access=allow</option>
               </options>
             </configuration>
           </plugin>

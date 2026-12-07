@@ -108,7 +108,7 @@ import java.util.stream.Collectors;
  *
  * @see ProjectModel para la definición del metamodelo
  * @see ModelIO para deserialización segura después de validación
- * @see com.crud2gui.statementanalyzer para generación de prompts que incluyen este esquema
+ * @see {@code com.crud2gui.statementanalyzer} para generación de prompts que incluyen este esquema
  */
 public final class ProjectModelSchema {
 
@@ -153,9 +153,9 @@ public final class ProjectModelSchema {
      *                     o no se puede leer del classpath
      *
      * @see #validate(String) para validar si una respuesta JSON cumple este esquema
-     * @see com.crud2gui.statementanalyzer.client.OllamaClient#analyze(String)
-     * @see com.crud2gui.statementanalyzer.client.GeminiClient#analyze(String)
-     * @see com.crud2gui.statementanalyzer.client.GroqClient#analyze(String)
+     * @see {@code com.crud2gui.statementanalyzer.client.OllamaClient#analyze(String)}
+     * @see {@code com.crud2gui.statementanalyzer.client.GeminiClient#analyze(String)}
+     * @see {@code com.crud2gui.statementanalyzer.client.GroqClient#analyze(String)}
      */
     public static String jsonSchema() throws IOException {
         try (InputStream input = ProjectModelSchema.class.getResourceAsStream(RESOURCE)) {

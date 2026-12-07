@@ -1,0 +1,5 @@
+com.crud2gui.statementanalyzer
+com.crud2gui.statementanalyzer.client
+com.crud2gui.statementanalyzer.exception
+com.crud2gui.statementanalyzer.model
+com.crud2gui.statementanalyzer.prompt

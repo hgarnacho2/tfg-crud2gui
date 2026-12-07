@@ -24,8 +24,8 @@ package com.crud2gui.model;
  *
  * <p><strong>Uso en validación y visualización:</strong>
  * <ul>
- *   <li>{@link #ABSTRACT} afecta a la validación (se ignora en comparaciones) y visualización en 
- *       {@link com.crud2gui.desktop.ui.ClassDiagramView}.</li>
+ *   <li>{@link #ABSTRACT} afecta a la validación (se ignora en comparaciones) y visualización en
+ *       {@code com.crud2gui.desktop.ui.ClassDiagramView}.</li>
  *   <li>{@link #STATIC} afecta a la validación (detecta métodos no instanciables).</li>
  *   <li>La generación del CRUD se centra en tipos concretos instanciables, independientemente
  *       de estos modificadores.</li>

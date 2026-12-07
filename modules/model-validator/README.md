@@ -41,3 +41,7 @@ Además de mostrar el resultado y los hallazgos en consola, el script guarda un 
 Los elementos opcionales deben aparecer en el modelo esperado y marcarse en `source.warnings`: `OPCIONAL: Clase`, `OPCIONAL: Clase.atributo` o `OPCIONAL: Clase.metodo(Tipo)`. Si están declarados como opcionales, pueden faltar en la implementación; si aparecen, se validan normalmente. Para un campo cuyo concepto y tipo son obligatorios pero cuyo nombre no se fija, se puede añadir `NOMBRE_ATRIBUTO_NO_ESPECIFICADO: Clase.nombreCanonico`; el validador acepta un único campo compatible con otro nombre y lo informa como `INFO`, sin relajar la comprobación del tipo ni de sus accesores.
 
 Por defecto no instala dependencias; usa `--install` para instalarlas antes de comparar.
+
+## Javadoc
+
+Ejecuta `script/generate-javadoc.sh` para generar la documentación HTML, incluidas las clases package-private, y copiarla a `docs/`. El índice es `docs/index.html`.

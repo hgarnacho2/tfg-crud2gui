@@ -3,21 +3,21 @@ package com.crud2gui.model;
 import java.util.List;
 
 /**
- * ==================================
- * Elemento Raíz del metamodelo de un proyecto
- * ==================================
+ * <p>Elemento Raíz del metamodelo de un proyecto</p>
  * 
- * Se compone de:
- * - tipos (nodos) {@code TypeInfo} → son las clases, interfaces, enumeraciones y otros tipos declarados en el proyecto
- * - relaciones (aristas) {@code Relation} → representan las conexiones entre los tipos, como herencia, implementación o asociaciones
- * - análisis {@code Analysis} → contiene información derivada del proyecto, como la candidata a clase gestora y otros resultados del 
- *   análisis estático
- * 
+ * <p>Se compone de:</p>
+ * <ol>
+ *   <li><strong>Tipos (nodos)</strong> {@code TypeInfo} → son las clases, interfaces, enumeraciones y otros tipos declarados en el proyecto</li>
+ *   <li><strong>Relaciones (aristas)</strong> {@code Relation} → representan las conexiones entre los tipos, como herencia, implementación o asociaciones</li>
+ *   <li><strong>Análisis</strong> {@code Analysis} → contiene información derivada del proyecto, como la candidata a clase gestora y otros resultados del
+ *     análisis estático</li>
+ * </ol>
+ *
  * <p><strong>Uso dual: Código + LLM</strong></p>
  * <p>{@code ProjectModel} es el formato de intercambio universal en CRUD2GUI. Se genera de DOS formas diferentes:</p>
  * <ol>
  *   <li><strong>Desde código Java (análisis estático):</strong>
- *       <br/>{@link com.crud2gui.javamodelextractor.ProjectParser} escanea archivos {@code .java},
+ *       <br/>{@code com.crud2gui.javamodelextractor.ProjectParser} escanea archivos {@code .java},
  *       construye el AST con JavaParser, y genera {@code ProjectModel} directamente como objetos Java.
  *       Los datos son extraídos con alta confianza (tipos explícitos, declaraciones visibles).
  *       <br/>Flujo: Código Java → JavaParser (AST) → Análisis relaciones/tipos → {@code new ProjectModel(...)} → ModelIO.toJson()
@@ -60,6 +60,15 @@ import java.util.List;
  * El campo {@code schemaVersion} permite evolución del formato. Jackson ignora propiedades desconocidas,
  * facilitando que versiones antiguas del código lean JSON generado por versiones futuras (siempre que
  * el número mayor no cambie). Ver {@link ModelIO#validateSchemaVersion(ProjectModel)}.
+ *
+ * <p><strong>Clases relacionadas:</strong></p>
+ * <ul>
+ *   <li>{@link ModelIO}: serialización/deserialización</li>
+ *   <li>{@link ProjectModelSchema}: validación del JSON</li>
+ *   <li>{@code com.crud2gui.javamodelextractor.ProjectParser}: generación desde código</li>
+ *   <li>{@code com.crud2gui.desktop.teacher.sections.ModelFromStatementSection}: generación desde LLM</li>
+ *   <li>{@link SourceInfo}: metadatos de origen</li>
+ * </ul>
  * 
  * @param schemaVersion versión del formato; la versión mayor debe coincidir al leer
  * @param expectedManagerId id simple de la clase gestora exigida por el enunciado, o {@code null} si no se especifica
@@ -68,11 +77,6 @@ import java.util.List;
  * @param relations     relaciones entre los tipos calculadas por el parser
  * @param analysis      resultados calculados, incluida la candidata a clase gestora
  *
- * @see ModelIO para serialización/deserialización
- * @see ProjectModelSchema para validación del JSON
- * @see com.crud2gui.javamodelextractor.ProjectParser para generación desde código
- * @see com.crud2gui.desktop.teacher.sections.ModelFromStatementSection para generación desde LLM
- * @see SourceInfo para los metadatos de origen
  */
 public record ProjectModel(String schemaVersion, String expectedManagerId, SourceInfo source, List<TypeInfo> types,
                            List<Relation> relations, Analysis analysis) {

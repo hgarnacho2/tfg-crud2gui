@@ -17,7 +17,7 @@
     <artifactId>statement-text-extractor</artifactId>
 
     <packaging>jar</packaging>
-    <name>CRUD2GUI Statement Text Extractor</name>
+    <name>crud2gui Statement Text Extractor</name>
     <description>
         Utilidad para extraer y filtrar texto de documentos PDF que contienen enunciados de prácticas.
     </description>

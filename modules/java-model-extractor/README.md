@@ -193,6 +193,7 @@ Los scripts calculan la raíz del proyecto a partir de su propia ubicación, por
 | `script/test.sh` | Ejecuta `mvn test` para las pruebas de `common`, `model` y `java-model-extractor`. |
 | `script/verify.sh` | Ejecuta `mvn verify` para esos módulos: compila, ejecuta las pruebas y completa las fases de verificación sin instalar los artefactos en el repositorio local. No limpia `target`. |
 | `script/run.sh` | Compila y ejecuta el extractor sobre una carpeta con código Java. No instala dependencias salvo que se indique `--install`; las rutas de entrada y salida se interpretan desde el directorio actual. |
+| `script/generate-javadoc.sh` | Genera el Javadoc del extractor, incluidas las clases package-private, junto con sus dependencias del reactor; copia el HTML a `docs/` para versionarlo. El índice es `docs/index.html`. |
 
 `verify` y `install` recorren las fases del ciclo de vida de Maven hasta la fase indicada. Por tanto,
 `install` también ejecuta las fases de `verify` y añade la instalación de los artefactos generados en

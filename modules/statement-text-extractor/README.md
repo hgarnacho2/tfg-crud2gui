@@ -155,3 +155,7 @@ Los informes quedan en `target/surefire-reports/`.
     <version>0.1.0-SNAPSHOT</version>
 </dependency>
 ```
+
+## Javadoc
+
+Ejecuta `script/generate-javadoc.sh` para generar la documentación HTML, incluidas las clases package-private, y copiarla a `docs/`. El índice es `docs/index.html`.

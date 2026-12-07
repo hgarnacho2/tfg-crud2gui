@@ -259,7 +259,7 @@ class ModelValidatorTest {
                 List.of(com.crud2gui.model.Modifier.ABSTRACT), null, null, List.of(), List.of(), List.of(),
                 null, null, false, List.of(field("email", typeRef("String", false), Visibility.PRIVATE)),
                 List.of(constructor(Visibility.PUBLIC, "String")),
-                List.of(method("close", "void", Visibility.PUBLIC)), List.of());
+                List.of(method("close", "void", Visibility.PUBLIC)), List.of(), false);
         ProjectModel expected = model(List.of(expectedType), List.of(), List.of(), null);
         ProjectModel actual = model(List.of(type("Account", "", TypeKind.CLASS, List.of(), List.of(),
                 List.of(), false)), List.of(), List.of(), null);
@@ -618,7 +618,7 @@ class ModelValidatorTest {
         String name = id.substring(Math.max(id.lastIndexOf('.'), id.lastIndexOf('$')) + 1);
         return new TypeInfo(id, name, packageName, kind, Visibility.PUBLIC, List.of(), null, null,
                 List.of(), List.of(), List.of(), null, null, hasMainMethod, fields, constructors,
-                methods, List.of());
+                methods, List.of(), false);
     }
 
         private static TypeInfo subtype(String id, String packageName, String superclass,
@@ -626,7 +626,7 @@ class ModelValidatorTest {
                 String name = id.substring(Math.max(id.lastIndexOf('.'), id.lastIndexOf('$')) + 1);
                 return new TypeInfo(id, name, packageName, TypeKind.CLASS, Visibility.PUBLIC, List.of(), null,
                                 typeRef(superclass, true), List.of(), List.of(), List.of(), null, null, false,
-                                List.of(), List.of(), methods, List.of());
+                                List.of(), List.of(), methods, List.of(), false);
         }
 
     private static FieldInfo field(String name, TypeRef type, Visibility visibility) {

@@ -23,11 +23,16 @@ modules/desktop-app/script/run.sh --debug --install
 
 `--debug` muestra la salida `INFO` de Maven y activa el logging de diagnóstico de MSAL.
 
-El punto de entrada es `com.crud2gui.desktop.Crud2GuiDesktopApp`. En Windows el perfil Maven
-`windows-renderer` pasa `-Dprism.order=sw` a la JVM de la aplicacion. En VS Code utiliza la
-configuracion "CRUD2GUI Desktop" de `.vscode/launch.json`, que aplica la misma opcion solo
-en Windows. Para otros arranques manuales en Windows, incluye esa opcion en los argumentos
-de la JVM, no en los de la aplicacion.
+El punto de entrada es `com.crud2gui.desktop.Crud2GuiDesktopApp`. El plugin de JavaFX permite
+el acceso nativo de `javafx.graphics` para evitar la advertencia de acceso restringido del JDK.
+En Windows, el perfil Maven `windows-renderer` también pasa `-Dprism.order=sw` a la JVM de la
+aplicacion. Con JDK 23 o superior, Maven activa el perfil `jdk-23-unsafe-warning` y usa
+`--sun-misc-unsafe-memory-access=allow` para silenciar el aviso del uso interno de `Unsafe`
+por JavaFX 21.0.2. Esta opción solo silencia el aviso; actualizar JavaFX es la solución para
+eliminar ese uso obsoleto. En VS Code utiliza la configuracion "CRUD2GUI Desktop" de
+`.vscode/launch.json`, que aplica el acceso nativo y, en Windows, el renderizado por software.
+Para otros arranques manuales en Windows, incluye `-Dprism.order=sw` en los argumentos de la JVM,
+no en los de la aplicacion.
 
 El renderizado por software evita la ruta de texturas Direct3D (`D3DTexture.getContext`)
 que fallo al volver a acceder despues del cierre de sesion; no modifica la autenticacion
@@ -266,3 +271,7 @@ Al entrar en el panel docente, si existe un contexto guardado, se puede continua
 o elegir «Reiniciar contexto de trabajo». Cerrar el diálogo conserva el contexto anterior.
 El reinicio limpia las referencias persistidas, pero no elimina los PDF, TXT ni modelos
 generados en disco.
+
+## Javadoc
+
+Ejecuta `script/generate-javadoc.sh` para generar la documentación HTML, incluidas las clases package-private, y copiarla a `docs/`. El índice es `docs/index.html`.

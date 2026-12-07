@@ -7,7 +7,7 @@ import java.util.List;
  *
  * <p><strong>Propósito principal:</strong> Almacena información sobre dónde y cuándo se generó
  * un modelo ({@link ProjectModel}), y proporciona un mecanismo para que los docentes declaren
- * elementos opcionales en sus especificaciones. El módulo {@link com.crud2gui.modelvalidator}
+ * elementos opcionales en sus especificaciones. El módulo {@code com.crud2gui.modelvalidator}
  * consume estos avisos al comparar modelos esperados con implementaciones reales de estudiantes.</p>
  *
  * <p><strong>Uso típico en CRUD2GUI:</strong></p>
@@ -89,8 +89,8 @@ import java.util.List;
  *                    </ul>
  *
  * @see ProjectModel para el modelo completo que contiene este {@code SourceInfo}
- * @see com.crud2gui.modelvalidator.ModelValidator para la lógica que consume estos avisos
- * @see com.crud2gui.javamodelextractor.ProjectParser para el generador de {@code SourceInfo}
+ * @see {@code com.crud2gui.modelvalidator.ModelValidator} para la lógica que consume estos avisos
+ * @see {@code com.crud2gui.javamodelextractor.ProjectParser} para el generador de {@code SourceInfo}
  */
 public record SourceInfo(String root, String generatedAt, int filesParsed, List<String> warnings) {
 

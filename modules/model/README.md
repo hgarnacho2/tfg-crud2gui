@@ -75,3 +75,9 @@ Los scripts se pueden ejecutar desde cualquier directorio y se sitúan en la ra�
 * `script/verify.sh`: ejecuta `mvn clean verify`. Limpia `target`, vuelve a compilar y probar el
   módulo y ejecuta las fases de verificación del ciclo Maven. Comprueba el módulo de forma más
   completa que `test.sh`, pero no instala el artefacto en el repositorio local.
+* `script/generate-javadoc.sh`: genera la documentación HTML con `mvn javadoc:javadoc` y copia el
+  resultado a `docs/` para versionarlo. El punto de entrada es `docs/index.html`; la salida
+  intermedia se genera en `target/reports/apidocs/`. Se desactiva `doclint` porque algunos
+  comentarios contienen referencias a clases de otros módulos que no están en su classpath;
+  Maven todavía muestra advertencias sobre referencias no resueltas. El script elimina el estado
+  incremental de Javadoc para garantizar que se reflejen los cambios recientes en los comentarios.
