@@ -67,6 +67,8 @@ class StudentContextSectionTest {
     @Test
     void rendersCodeFlowAndReferenceModelFromStudentWorkflow() throws Exception {
         Path codeFolder = Files.createDirectory(directory.resolve("src"));
+        // Crea un archivo de código de ejemplo y modelos de flujo de trabajo
+        Files.writeString(codeFolder.resolve("Example.java"), "class Example {}");
         Path codeModel = Files.writeString(directory.resolve("modelo-codigo.json"), "{}");
         Path validModel = Files.writeString(directory.resolve("modelo-valido.json"), "{}");
         Path validationReport = Files.writeString(directory.resolve("validacion.json"),
@@ -94,6 +96,11 @@ class StudentContextSectionTest {
             assertEquals(15, label(section, "student-context-reference-lane-description").getFont().getSize(), 0.01);
             assertEquals("src", label(section, "student-context-stage-code-folder-file").getText());
             assertEquals("ENTRADA", label(section, "student-context-stage-code-folder-origin").getText());
+            String folderHash = workflow.getFileHash(codeFolder);
+            assertEquals(folderHash.substring(folderHash.length() - 8),
+                    label(section, "student-context-stage-code-folder-hash").getText());
+            assertEquals("Huella SHA-256 completa: " + folderHash,
+                    label(section, "student-context-stage-code-folder-hash").getTooltip().getText());
             assertEquals(14, label(section, "student-context-stage-code-folder-path").getFont().getSize(), 0.01);
                 assertEquals(codeFolder.toAbsolutePath().normalize().toString(),
                     label(section, "student-context-stage-code-folder-path").getText());
@@ -138,6 +145,12 @@ class StudentContextSectionTest {
                 assertEquals(11, label(section, "student-context-validation-input-statement-badge").getFont().getSize(), 0.01);
             assertEquals("modelo-valido.json",
                     label(section, "student-context-validation-input-statement-file").getText());
+            String validationCodeHash = workflow.getFileHash(codeModel);
+            assertEquals(validationCodeHash.substring(validationCodeHash.length() - 8),
+                    label(section, "student-context-validation-input-code-hash").getText());
+            String validationStatementHash = workflow.getFileHash(validModel);
+            assertEquals(validationStatementHash.substring(validationStatementHash.length() - 8),
+                    label(section, "student-context-validation-input-statement-hash").getText());
                 assertEquals(13, label(section, "student-context-validation-input-statement-file").getFont().getSize(), 0.01);
             assertNotNull(section.lookup("#student-context-validation-arrow"));
                     assertNotNull(section.lookup("#student-context-reference-arrow"));

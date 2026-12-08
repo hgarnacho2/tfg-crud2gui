@@ -65,12 +65,18 @@ class TeacherWorkflowContextTest {
     void persistsAndRestoresSelectedCodeFolder() throws Exception {
         Path stateFile = directory.resolve("workflow.json");
         Path codeFolder = Files.createDirectory(directory.resolve("src"));
+        Path source = Files.writeString(codeFolder.resolve("Example.java"), "class Example {}");
         TeacherWorkflowContext context = new TeacherWorkflowContext(stateFile);
 
         context.selectCodeFolder(codeFolder);
+        String originalHash = context.getFileHash(codeFolder);
+        assertTrue(originalHash.matches("[0-9a-f]{64}"));
+        Files.writeString(source, "class Example { int changed; }");
 
         TeacherWorkflowContext restored = new TeacherWorkflowContext(stateFile);
         assertEquals(codeFolder, restored.getSelectedCodeFolder());
+        assertEquals(originalHash, restored.getFileHash(codeFolder));
+        assertTrue(restored.isFileChanged(codeFolder));
     }
 
     @Test

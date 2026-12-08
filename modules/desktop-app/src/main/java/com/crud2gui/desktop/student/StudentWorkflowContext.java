@@ -25,9 +25,10 @@ import java.util.Objects;
  *
  * <p>El contexto conserva rutas a la carpeta de código, a los modelos generados o
  * seleccionados y al informe de validación, junto con las selecciones manuales y el
- * estado de validación. También guarda la huella SHA-256 de cada archivo registrado y,
- * al cargar el contexto, compara esas huellas con el contenido actual para detectar
- * modificaciones.</p>
+ * estado de validación. También guarda las huellas SHA-256 de los archivos registrados y
+ * una huella agregada de los archivos Java de la carpeta de código seleccionada. Al cargar
+ * el contexto, compara esas referencias con el contenido actual para detectar modificaciones,
+ * archivos Java añadidos o eliminados y cambios de nombre.</p>
  *
  * <p>El estado se almacena como JSON bajo {@code ~/.crud2gui/student-workflows/};
  * el nombre del archivo deriva del SHA-256 del identificador de usuario. Los archivos
@@ -379,7 +380,8 @@ public final class StudentWorkflowContext implements WorkflowContext {
             inferredModelManual = root.path("inferredModelManual").asBoolean(false);
             // Lee las huellas de los archivos registrados y detecta cambios en los archivos disponibles.
             fileHashes.read(root.path("fileHashes"));
-            fileHashes.detectChanges(codeModel, selectedJavaModel, selectedInferredModel, validationReport);
+            fileHashes.detectChanges(codeFolder, codeModel, selectedJavaModel,
+                    selectedInferredModel, validationReport);
         } catch (IOException | RuntimeException exception) {
             LOGGER.warn("STUDENT_CONTEXT_READ_ERROR | No se pudo cargar el contexto del alumno.", exception);
         }
@@ -449,7 +451,8 @@ public final class StudentWorkflowContext implements WorkflowContext {
             root.put("validationStatus", validationStatus.name());
             root.put("javaModelManual", javaModelManual);
             root.put("inferredModelManual", inferredModelManual);
-            fileHashes.capture(codeModel, selectedJavaModel, selectedInferredModel, validationReport);
+            fileHashes.capture(codeFolder, codeModel, selectedJavaModel,
+                    selectedInferredModel, validationReport);
             fileHashes.write(root);
             temporary = Files.createTempFile(parent, stateFile.getFileName().toString(), ".tmp");
             MAPPER.writerWithDefaultPrettyPrinter().writeValue(temporary.toFile(), root);

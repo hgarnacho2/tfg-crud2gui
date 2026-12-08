@@ -77,6 +77,25 @@ class StudentWorkflowContextTest {
     }
 
     @Test
+    void persistsAndDetectsChangesInTheJavaSourceFolder() throws Exception {
+        Path stateFile = directory.resolve("student-source-folder.json");
+        Path sourceFolder = Files.createDirectory(directory.resolve("source"));
+        Path source = Files.writeString(sourceFolder.resolve("Example.java"), "class Example {}");
+        StudentWorkflowContext context = new StudentWorkflowContext(stateFile);
+
+        context.selectCodeFolder(sourceFolder);
+        String originalHash = context.getFileHash(sourceFolder);
+        assertTrue(originalHash.matches("[0-9a-f]{64}"));
+
+        Files.writeString(source, "class Example { int changed; }");
+        Files.writeString(sourceFolder.resolve("Added.java"), "class Added {}");
+        StudentWorkflowContext restored = new StudentWorkflowContext(stateFile);
+
+        assertEquals(originalHash, restored.getFileHash(sourceFolder));
+        assertTrue(restored.isFileChanged(sourceFolder));
+    }
+
+    @Test
     void ignoresOldVersionOneContextWithoutFileHashes() throws Exception {
         Path stateFile = directory.resolve("old-student-workflow.json");
         Path oldModel = Files.writeString(directory.resolve("old-model.json"), "{}");

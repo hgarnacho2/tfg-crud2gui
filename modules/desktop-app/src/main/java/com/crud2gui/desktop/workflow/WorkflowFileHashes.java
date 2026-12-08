@@ -5,29 +5,39 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * Registra y verifica las huellas SHA-256 de los archivos asociados a un contexto de trabajo.
  *
- * <p>La clase conserva un mapa entre las rutas absolutas normalizadas y el digest SHA-256
- * completo del contenido de cada archivo. El digest se captura cuando una ruta se incorpora
- * por primera vez y se puede serializar dentro de la propiedad JSON {@code fileHashes}.
+ * <p>La clase conserva un mapa entre las rutas absolutas normalizadas y un digest SHA-256
+ * completo: para archivos representa su contenido y para carpetas de código resume sus fuentes
+ * Java. El digest se captura cuando una ruta se incorpora por primera vez y se puede serializar
+ * dentro de la propiedad JSON {@code fileHashes}.
  * Al volver a cargar el contexto, {@link #detectChanges(Path...)} calcula de nuevo la huella
  * de los archivos disponibles y registra cuáles ya no coinciden con la referencia guardada.</p>
  *
- * <p>Las huellas se calculan leyendo los archivos en bloques, sin cargarlos enteros en memoria.
- * La clase no modifica los archivos originales, no calcula hashes de carpetas y no sustituye
- * automáticamente una huella de referencia cuando detecta una diferencia. Si un archivo no
- * está disponible, se omite la comparación; su disponibilidad debe comprobarla el contexto.</p>
+ * <p>Los archivos se leen en bloques, sin cargarlos enteros en memoria. Para una carpeta de
+ * código, se calcula una huella agregada a partir de las rutas relativas y el contenido de todos
+ * sus archivos {@code .java}, incluidos los de subcarpetas. La ordenación de las rutas hace que
+ * el resultado sea determinista y permite detectar modificaciones, altas, bajas y renombrados.
+ * La clase no modifica los archivos originales ni sustituye automáticamente una huella de
+ * referencia al detectar una diferencia. Si una ruta no está disponible, se omite la comparación;
+ * su disponibilidad debe comprobarla el contexto.</p>
  *
  * <p>Las instancias están destinadas a ser utilizadas por un único contexto de trabajo y no
  * son seguras para acceso concurrente.</p>
@@ -65,18 +75,20 @@ public final class WorkflowFileHashes {
     }
 
     /**
-     * Añade a la referencia las huellas de los archivos actualmente registrados.
+     * Añade a la referencia las huellas de los archivos y carpetas actualmente registrados.
      *
-     * <p>Las rutas se normalizan y deduplican. Solo se calcula una huella cuando la ruta apunta
-     * a un archivo regular que aún no tiene una referencia; las carpetas y las rutas nulas se
-     * omiten. Las huellas ya existentes se conservan aunque el contenido haya cambiado, para
-     * que guardar otros datos del contexto no borre la evidencia de esa diferencia. Las
-     * referencias de rutas que ya no están registradas se eliminan.</p>
+     * <p>Las rutas se normalizan y deduplican. Para un archivo regular, calcula su SHA-256; para
+     * una carpeta, calcula una huella agregada de sus archivos Java. Solo se calcula una huella
+     * cuando todavía no existe una referencia para esa ruta; las rutas nulas y las rutas que no
+     * sean archivos regulares ni carpetas se omiten. Las huellas existentes se conservan aunque
+     * el contenido haya cambiado, para que guardar otros datos del contexto no borre la
+     * referencia original. Las referencias de rutas que ya no están registradas se eliminan.</p>
      *
      * <p>El mapa solo se actualiza cuando se han procesado todas las rutas correctamente.</p>
      *
-     * @param files rutas de archivo registradas; las carpetas y rutas nulas se omiten
-     * @throws IOException si no se puede leer un archivo regular que necesite una huella
+     * @param files rutas registradas; las carpetas se hashean usando sus archivos {@code .java}
+     *              y las rutas nulas se omiten
+     * @throws IOException si no se puede leer un archivo que necesite una huella o recorrer una carpeta
      */
     public void capture(Path... files) throws IOException {
         Set<Path> registeredFiles = new LinkedHashSet<>();
@@ -89,8 +101,8 @@ public final class WorkflowFileHashes {
         Map<Path, String> updated = new LinkedHashMap<>();
         for (Path normalized : registeredFiles) {
             String hash = hashes.get(normalized);
-            if (hash == null && Files.isRegularFile(normalized)) {
-                hash = sha256(normalized);
+            if (hash == null) {
+                hash = hashPath(normalized);
             }
             if (hash != null) {
                 updated.put(normalized, hash);
@@ -104,16 +116,17 @@ public final class WorkflowFileHashes {
     }
 
     /**
-     * Comprueba si el contenido de los archivos registrados coincide con su referencia.
+     * Comprueba si el contenido de los archivos y carpetas registrados coincide con su referencia.
      *
-     * <p>Solo se comparan archivos regulares para los que ya exista una huella guardada.
-     * Las rutas se normalizan y deduplican. Los archivos ausentes o que no sean regulares
-     * se omiten y no se marcan como modificados; el contexto puede informar por separado
-     * de que no están disponibles. El conjunto de diferencias se reemplaza al finalizar
-     * correctamente la comparación.</p>
+     * <p>Los archivos regulares se comparan con su SHA-256; las carpetas se comparan mediante
+     * la huella agregada de sus archivos Java. Solo se comparan rutas con una referencia
+     * guardada. Las rutas se normalizan y deduplican. Las rutas ausentes o que no sean archivos
+     * regulares ni carpetas se omiten y no se marcan como modificadas; el contexto puede informar
+     * por separado de que no están disponibles. El conjunto de diferencias se reemplaza al
+     * finalizar correctamente la comparación.</p>
      *
      * @param files rutas registradas que se comprobarán
-     * @throws IOException si no se puede leer un archivo regular que tenga una huella guardada
+     * @throws IOException si no se puede leer un archivo o recorrer una carpeta con huella guardada
      */
     public void detectChanges(Path... files) throws IOException {
         Set<Path> registeredFiles = new LinkedHashSet<>();
@@ -126,9 +139,11 @@ public final class WorkflowFileHashes {
         Set<Path> detectedChanges = new LinkedHashSet<>();
         for (Path file : registeredFiles) {
             String expectedHash = hashes.get(file);
-            if (expectedHash != null && Files.isRegularFile(file)
-                    && !expectedHash.equals(sha256(file))) {
-                detectedChanges.add(file);
+            if (expectedHash != null) {
+                String actualHash = hashPath(file);
+                if (actualHash != null && !expectedHash.equals(actualHash)) {
+                    detectedChanges.add(file);
+                }
             }
         }
         changedFiles = Set.copyOf(detectedChanges);
@@ -163,8 +178,9 @@ public final class WorkflowFileHashes {
     /**
      * Escribe las huellas actuales en la propiedad {@code fileHashes} del objeto JSON.
      *
-     * <p>Cada clave es la ruta absoluta normalizada del archivo y cada valor es su digest
-     * hexadecimal completo. El método reemplaza el valor de esa propiedad si ya existía.</p>
+     * <p>Cada clave es la ruta absoluta normalizada de un archivo o carpeta registrada y cada
+     * valor es su digest hexadecimal completo. El método reemplaza el valor de esa propiedad si
+     * ya existía.</p>
      *
      * @param root objeto JSON que recibirá las huellas
      * @throws NullPointerException si {@code root} es {@code null}
@@ -184,13 +200,7 @@ public final class WorkflowFileHashes {
      * @throws IllegalStateException si la plataforma Java no proporciona SHA-256
      */
     private static String sha256(Path file) throws IOException {
-        MessageDigest digest;
-        try {
-            digest = MessageDigest.getInstance("SHA-256");
-        } catch (NoSuchAlgorithmException exception) {
-            throw new IllegalStateException("SHA-256 no está disponible", exception);
-        }
-
+        MessageDigest digest = newSha256();
         try (InputStream input = Files.newInputStream(file)) {
             byte[] buffer = new byte[8192];
             int bytesRead;
@@ -199,6 +209,89 @@ public final class WorkflowFileHashes {
             }
         }
         return HexFormat.of().formatHex(digest.digest());
+    }
+
+    /**
+     * Calcula una huella agregada de los archivos Java de una carpeta.
+     *
+     * <p>Se ordenan por ruta relativa normalizada con separadores {@code /}. Para cada archivo
+     * se incorpora al digest la longitud y el texto UTF-8 de su ruta, seguidos de su SHA-256.
+     * De esta forma el resultado también cambia al añadir, eliminar o renombrar un archivo.</p>
+     *
+     * @param directory carpeta de código fuente que se recorrerá
+     * @return SHA-256 agregado, en hexadecimal y en minúsculas
+     * @throws IOException si no se puede recorrer la carpeta o leer uno de sus archivos Java
+     */
+    private static String sha256JavaSources(Path directory) throws IOException {
+        MessageDigest digest = newSha256();
+        digest.update("java-source-folder\0".getBytes(StandardCharsets.UTF_8));
+
+        try (Stream<Path> paths = Files.walk(directory)) {
+            for (Path file : paths
+                    .filter(WorkflowFileHashes::hasJavaExtension)
+                    .sorted(Comparator.comparing(path -> relativePath(directory, path)))
+                    .toList()) {
+                BasicFileAttributes attributes = Files.readAttributes(file, BasicFileAttributes.class);
+                if (!attributes.isRegularFile()) {
+                    continue;
+                }
+                if (!Files.isReadable(file)) {
+                    throw new IOException("No se puede leer el archivo Java: " + file);
+                }
+                byte[] relativePath = relativePath(directory, file).getBytes(StandardCharsets.UTF_8);
+                digest.update(ByteBuffer.allocate(Integer.BYTES).putInt(relativePath.length).array());
+                digest.update(relativePath);
+                digest.update(HexFormat.of().parseHex(sha256(file)));
+            }
+        }
+        return HexFormat.of().formatHex(digest.digest());
+    }
+
+    /**
+     * Calcula el digest de una ruta según su tipo.
+     *
+     * @param path archivo regular o carpeta que se procesará
+     * @return SHA-256 del archivo, huella agregada de la carpeta o {@code null} si no existe
+     *         una ruta procesable
+     * @throws IOException si falla la lectura del archivo o el recorrido de la carpeta
+     */
+    private static String hashPath(Path path) throws IOException {
+        if (Files.isRegularFile(path)) {
+            return sha256(path);
+        }
+        if (Files.isDirectory(path)) {
+            return sha256JavaSources(path);
+        }
+        return null;
+    }
+
+    /**
+     * Indica si el nombre de la ruta termina en la extensión Java, sin distinguir mayúsculas.
+     */
+    private static boolean hasJavaExtension(Path path) {
+        Path fileName = path.getFileName();
+        return fileName != null && fileName.toString().toLowerCase(Locale.ROOT).endsWith(".java");
+    }
+
+    /**
+     * Obtiene una ruta relativa con separadores estables, independiente del sistema operativo.
+     */
+    private static String relativePath(Path directory, Path file) {
+        return directory.relativize(file).toString().replace('\\', '/');
+    }
+
+    /**
+     * Crea una instancia SHA-256 o informa de que el proveedor no está disponible.
+     *
+     * @return digest SHA-256 inicializado
+     * @throws IllegalStateException si la plataforma Java no proporciona SHA-256
+     */
+    private static MessageDigest newSha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 no está disponible", exception);
+        }
     }
 
     /**

@@ -519,6 +519,8 @@ class TeacherModelSectionsTest {
         Path inferred = Files.writeString(directory.resolve("modelo-enunciado.json"), "{}");
         Path refined = Files.writeString(directory.resolve("modelo-enunciado-validated.json"), "{}");
         Path codeFolder = Files.createDirectory(directory.resolve("src"));
+        // Create a dummy Java file in the code folder to simulate code presence
+        Files.writeString(codeFolder.resolve("Example.java"), "class Example {}");
         Path codeModel = Files.writeString(directory.resolve("modelo-codigo.json"), "{}");
         Path report = Files.writeString(directory.resolve("validacion.json"),
             "{\"valid\":true,\"readyForCrud\":true}");
@@ -590,6 +592,11 @@ class TeacherModelSectionsTest {
                 ((Label) section.lookup("#teacher-context-stage-code-folder-file")).getText());
             assertEquals("ENTRADA",
                 ((Label) section.lookup("#teacher-context-stage-code-folder-origin")).getText());
+            String codeFolderHash = workflow.getFileHash(codeFolder);
+            Label codeFolderHashBadge =
+                (Label) section.lookup("#teacher-context-stage-code-folder-hash");
+            assertEquals(codeFolderHash.substring(codeFolderHash.length() - 8), codeFolderHashBadge.getText());
+            assertEquals("Huella SHA-256 completa: " + codeFolderHash, codeFolderHashBadge.getTooltip().getText());
             assertEquals(codeFolder.toAbsolutePath().normalize().toString(),
                 ((Label) section.lookup("#teacher-context-stage-code-folder-path")).getText());
             assertEquals(((VBox) section.lookup("#teacher-context-stage-statement-pdf")).getWidth(),
@@ -623,6 +630,12 @@ class TeacherModelSectionsTest {
                 ((Label) section.lookup("#teacher-context-validation-input-code-file")).getText());
             assertEquals("modelo-enunciado-validated.json",
                 ((Label) section.lookup("#teacher-context-validation-input-statement-file")).getText());
+            String validationCodeHash = workflow.getFileHash(codeModel);
+            assertEquals(validationCodeHash.substring(validationCodeHash.length() - 8),
+                ((Label) section.lookup("#teacher-context-validation-input-code-hash")).getText());
+            String validationStatementHash = workflow.getFileHash(refined);
+            assertEquals(validationStatementHash.substring(validationStatementHash.length() - 8),
+                ((Label) section.lookup("#teacher-context-validation-input-statement-hash")).getText());
             assertTrue(((Label) section.lookup("#teacher-context-stage-crud-file")).getText()
                 .contains("más adelante"));
             assertNull(section.lookup(".teacher-context-convergence"));

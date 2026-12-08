@@ -198,15 +198,7 @@ public final class TeacherContextSection extends Section {
         fileName.setMinWidth(0);
         HBox row = new HBox(8, badge, fileName, UiComponents.revealFileButton(
             "teacher-context-model-prompt-reveal", prompt));
-        String hash = workflow.getFileHash(prompt);
-        if (hash != null) {
-            row.getChildren().add(row.getChildren().size() - 1,
-                UiComponents.contextFileHashBadge("teacher-context-model-prompt-hash", hash));
-        }
-        if (workflow.isFileChanged(prompt)) {
-            row.getChildren().add(row.getChildren().size() - 1,
-                UiComponents.contextFileChangedBadge("teacher-context-model-prompt-changed"));
-        }
+        addInputHashBadges(row, "model-prompt", prompt);
         row.setAlignment(Pos.CENTER_LEFT);
         return row;
     }
@@ -222,6 +214,7 @@ public final class TeacherContextSection extends Section {
         fileName.setMinWidth(0);
         HBox row = new HBox(8, badge, fileName, UiComponents.revealFileButton(
             "teacher-context-validation-input-" + id + "-reveal", model));
+        addInputHashBadges(row, "validation-input-" + id, model);
         if (model != null) {
             if (manual) {
                 row.getChildren().add(UiComponents.contextOriginBadge(
@@ -233,6 +226,18 @@ public final class TeacherContextSection extends Section {
         }
         row.setAlignment(Pos.CENTER_LEFT);
         return row;
+    }
+
+    private void addInputHashBadges(HBox row, String id, Path file) {
+        String hash = workflow.getFileHash(file);
+        if (hash != null) {
+            row.getChildren().add(row.getChildren().size() - 1,
+                UiComponents.contextFileHashBadge("teacher-context-" + id + "-hash", hash));
+        }
+        if (workflow.isFileChanged(file)) {
+            row.getChildren().add(row.getChildren().size() - 1,
+                UiComponents.contextFileChangedBadge("teacher-context-" + id + "-changed"));
+        }
     }
 
     private void addStageBadge(VBox stage, String id, String text, Path file) {

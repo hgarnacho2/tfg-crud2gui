@@ -1,4 +1,4 @@
-Práctica FI UNED – solución Java (modelo de etapa 3)
+Práctica FI UNED – solución Java (modelo de etapa 3)x
 
 Incluye las clases:
 - Usuario, Producto (abstracta), ProductoRopa, ProductoElectronica

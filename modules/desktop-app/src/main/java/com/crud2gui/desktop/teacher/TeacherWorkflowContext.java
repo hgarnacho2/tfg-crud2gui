@@ -711,7 +711,8 @@ public final class TeacherWorkflowContext implements WorkflowContext {
             javaModelManual = root.path("javaModelManual").asBoolean(false);
             inferredModelManual = root.path("inferredModelManual").asBoolean(false);
             fileHashes.read(root.path("fileHashes"));
-            fileHashes.detectChanges(statementPdf, selectedPromptFile, extractedText, filteredText,
+            // Detecta cambios en los archivos referenciados desde la última persistencia
+            fileHashes.detectChanges(statementPdf, codeSourceFolder, selectedPromptFile, extractedText, filteredText,
                     generatedStatementModel, confirmedStatementModel, codeModel, validationReport,
                     selectedStatementText, selectedJavaModel, selectedInferredModel);
         } catch (IOException | RuntimeException exception) {
@@ -789,7 +790,8 @@ public final class TeacherWorkflowContext implements WorkflowContext {
         root.put("inferredModelManual", inferredModelManual);
         Path temporary = stateFile.resolveSibling(stateFile.getFileName() + ".tmp");
         try {
-            fileHashes.capture(statementPdf, selectedPromptFile, extractedText, filteredText,
+            // Captura los hashes de los archivos referenciados antes de escribir el estado
+            fileHashes.capture(statementPdf, codeSourceFolder, selectedPromptFile, extractedText, filteredText,
                     generatedStatementModel, confirmedStatementModel, codeModel, validationReport,
                     selectedStatementText, selectedJavaModel, selectedInferredModel);
             fileHashes.write(root);

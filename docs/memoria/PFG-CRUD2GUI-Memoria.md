@@ -2203,9 +2203,18 @@ El identificador se hashea con SHA-256 para evitar exponer directamente el OID d
 }
 ```
 
-El objeto `fileHashes` asocia cada archivo registrado con su huella SHA-256. Al cargar el
-contexto, se vuelve a calcular la huella y se compara con la guardada para detectar cambios.
+El objeto `fileHashes` asocia cada archivo registrado con su huella SHA-256 y también puede
+contener la huella agregada de la carpeta de código. Al cargar el contexto, se vuelve a calcular
+la huella correspondiente y se compara con la guardada para detectar cambios.
 Los contextos de prueba anteriores que no incluyen este objeto se ignoran.
+
+La carpeta de código seleccionada también se registra en `fileHashes`. Su huella agregada se
+calcula a partir de las rutas relativas y del SHA-256 del contenido de todos los archivos
+`.java` encontrados recursivamente. Las rutas se ordenan de forma determinista antes del
+cálculo, de modo que se detectan cambios de contenido, archivos añadidos o eliminados y
+renombrados. Los archivos que no sean Java no intervienen en esta huella. Al volver a cargar
+el contexto se repite el cálculo; la huella original se conserva como referencia si se detectan
+cambios.
 
 **Campos específicos del contexto docente:**
 

@@ -5,10 +5,12 @@ import java.nio.file.Path;
 /**
  * Estado que comparten los flujos de extracción de código y validación de modelos.
  *
- * <p>Las implementaciones conservan las rutas seleccionadas y la huella SHA-256 de los
- * archivos registrados, y determinan qué modelos dependientes deben invalidarse cuando
+ * <p>Las implementaciones conservan las rutas seleccionadas y las huellas SHA-256 de los
+ * archivos registrados. La carpeta de código se representa mediante una huella agregada de
+ * sus archivos Java. También determinan qué modelos dependientes deben invalidarse cuando
  * cambia una entrada. Las rutas que devuelven los métodos de consulta solo se consideran
- * disponibles mientras apunten a archivos regulares y legibles.</p>
+ * disponibles mientras apunten a archivos regulares y legibles o, en el caso de la carpeta de
+ * código, a un directorio accesible.</p>
  */
 public interface WorkflowContext {
 
@@ -106,9 +108,12 @@ public interface WorkflowContext {
     Path getValidationReport();
 
     /**
-     * Obtiene la huella SHA-256 capturada al registrar un archivo en el contexto.
+     * Obtiene la huella SHA-256 capturada al registrar un archivo o la carpeta de código.
      *
-     * @param file ruta del archivo
+     * <p>Para la carpeta de código, la huella resume las rutas relativas y el contenido de sus
+     * archivos Java.</p>
+     *
+     * @param file ruta del archivo o de la carpeta de código
      * @return huella hexadecimal completa o {@code null} si no se ha capturado
      */
     default String getFileHash(Path file) {
@@ -116,9 +121,10 @@ public interface WorkflowContext {
     }
 
     /**
-     * Indica si el contenido del archivo difiere de la huella persistida al cargar el contexto.
+     * Indica si el contenido de un archivo o de la carpeta de código difiere de la huella
+     * persistida al cargar el contexto.
      *
-     * @param file ruta del archivo
+     * @param file ruta del archivo o de la carpeta de código
      * @return {@code true} si se detectó una diferencia
      */
     default boolean isFileChanged(Path file) {

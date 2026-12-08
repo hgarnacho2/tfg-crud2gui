@@ -257,6 +257,11 @@ modelo del enunciado de un contexto anterior sin información de origen se indic
 En el contexto docente, el texto extraído muestra «GENERADO» o «SELECCIONADO» si se ha elegido
 manualmente como entrada. El PDF original y las carpetas de código seleccionadas en los
 contextos docente y alumno muestran «ENTRADA».
+La carpeta de código también conserva una huella SHA-256 agregada de los archivos `.java`
+que contiene, incluidos los de sus subcarpetas. El cálculo ordena las rutas relativas e incorpora
+el contenido de cada fuente, por lo que al reanudar el contexto se detectan modificaciones,
+archivos añadidos o eliminados y cambios de nombre. Los archivos que no sean Java no forman
+parte de esta huella.
 Los informes de validación disponibles muestran «GENERADO», además de su estado de validación.
 
 También se recuerdan el proveedor LLM y el modelo seleccionados. Al retomar, se consulta de
