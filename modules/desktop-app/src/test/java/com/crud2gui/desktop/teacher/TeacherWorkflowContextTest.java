@@ -6,6 +6,8 @@ import com.crud2gui.desktop.workflow.ValidationStatus;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -69,6 +71,47 @@ class TeacherWorkflowContextTest {
 
         TeacherWorkflowContext restored = new TeacherWorkflowContext(stateFile);
         assertEquals(codeFolder, restored.getSelectedCodeFolder());
+    }
+
+    @Test
+    void storesAccountContextInHashedFileUnderTeacherWorkflowsDirectory() throws Exception {
+        String originalUserHome = System.getProperty("user.home");
+        System.setProperty("user.home", directory.toString());
+        try {
+            TeacherWorkflowContext context = new TeacherWorkflowContext("test-account");
+            context.selectModelProvider("fake-provider");
+            TeacherWorkflowContext defaultContext = new TeacherWorkflowContext();
+            defaultContext.selectModelProvider("default-provider");
+
+            Path workflowDirectory = directory.resolve(".crud2gui").resolve("teacher-workflows");
+            assertTrue(Files.isDirectory(workflowDirectory));
+            try (Stream<Path> stateFiles = Files.list(workflowDirectory)) {
+                List<Path> files = stateFiles.toList();
+                assertEquals(2, files.size());
+                assertTrue(files.stream().allMatch(stateFile ->
+                        stateFile.getFileName().toString().matches("[0-9a-f]{64}\\.json")
+                                && Files.isRegularFile(stateFile)));
+            }
+        } finally {
+            if (originalUserHome == null) {
+                System.clearProperty("user.home");
+            } else {
+                System.setProperty("user.home", originalUserHome);
+            }
+        }
+    }
+
+    @Test
+    void ignoresOldVersionOneContextWithoutFileHashes() throws Exception {
+        Path stateFile = directory.resolve("old-teacher-workflow.json");
+        Path oldPdf = Files.writeString(directory.resolve("old-statement.pdf"), "test");
+        Files.writeString(stateFile, "{\"version\":1,\"statementPdf\":\""
+                + oldPdf.toString().replace("\\", "\\\\") + "\"}");
+
+        TeacherWorkflowContext context = new TeacherWorkflowContext(stateFile);
+
+        assertFalse(context.hasSavedContext());
+        assertNull(context.getStatementPdf());
     }
 
     @Test
@@ -202,5 +245,27 @@ class TeacherWorkflowContextTest {
         assertNull(restored.getSelectedModelProviderId());
         assertNull(restored.getSelectedModelId());
         assertTrue(Files.exists(pdf));
+    }
+
+    @Test
+    void persistsTheInitialFileHashWithoutRecalculatingItOnLaterChanges() throws Exception {
+        Path stateFile = directory.resolve("workflow.json");
+        Path pdf = Files.writeString(directory.resolve("statement.pdf"), "abc");
+        Path prompt = Files.writeString(directory.resolve("prompt.txt"), "instructions");
+        TeacherWorkflowContext context = new TeacherWorkflowContext(stateFile);
+
+        context.selectStatementPdf(pdf);
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                context.getFileHash(pdf));
+
+        Files.writeString(pdf, "changed");
+        context.selectPromptFile(prompt);
+
+        TeacherWorkflowContext restored = new TeacherWorkflowContext(stateFile);
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                restored.getFileHash(pdf));
+        assertTrue(restored.isFileChanged(pdf));
+        assertFalse(restored.isFileChanged(prompt));
+        assertNull(restored.getFileHash(directory));
     }
 }

@@ -14,6 +14,7 @@ import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
+import javafx.scene.layout.HBox;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
@@ -543,6 +544,14 @@ class TeacherModelSectionsTest {
                 ((Label) section.lookup("#teacher-context-stage-statement-pdf-file")).getText());
             assertEquals("ENTRADA",
                 ((Label) section.lookup("#teacher-context-stage-statement-pdf-origin")).getText());
+            String pdfHash = workflow.getFileHash(pdf);
+            Label pdfHashBadge = (Label) section.lookup("#teacher-context-stage-statement-pdf-hash");
+            assertEquals(pdfHash.substring(pdfHash.length() - 8), pdfHashBadge.getText());
+            assertEquals("Huella SHA-256 completa: " + pdfHash, pdfHashBadge.getTooltip().getText());
+            HBox pdfHeader = (HBox) ((VBox) section.lookup("#teacher-context-stage-statement-pdf"))
+                    .getChildren().get(0);
+            assertTrue(pdfHeader.getChildren().indexOf(section.lookup("#teacher-context-stage-statement-pdf-origin"))
+                    < pdfHeader.getChildren().indexOf(pdfHashBadge));
             assertEquals(pdf.toAbsolutePath().normalize().getParent().toString(),
                 ((Label) section.lookup("#teacher-context-stage-statement-pdf-path")).getText());
             assertEquals("enunciado.txt",
@@ -730,6 +739,24 @@ class TeacherModelSectionsTest {
                 ((Label) section.lookup("#teacher-context-stage-statement-extracted-file")).getText());
             assertEquals("GENERADO",
                 ((Label) section.lookup("#teacher-context-stage-statement-extracted-origin")).getText());
+            return null;
+        });
+    }
+
+    @Test
+    void marksAChangedPdfWhenRestoringTheTeacherContext() throws Exception {
+        Path state = directory.resolve("teacher-changed.json");
+        Path pdf = Files.writeString(directory.resolve("changed-statement.pdf"), "original");
+        TeacherWorkflowContext context = new TeacherWorkflowContext(state);
+        context.selectStatementPdf(pdf);
+        Files.writeString(pdf, "modified");
+        TeacherWorkflowContext restored = new TeacherWorkflowContext(state);
+
+        onFx(() -> {
+            TeacherContextSection section = new TeacherContextSection(restored);
+            Label changed = (Label) section.lookup("#teacher-context-stage-statement-pdf-changed");
+            assertEquals("MODIFICADO", changed.getText());
+            assertTrue(changed.getTooltip().getText().contains("huella registrada"));
             return null;
         });
     }

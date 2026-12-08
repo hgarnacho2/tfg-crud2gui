@@ -104,7 +104,7 @@
         <configuration>
           <mainClass>com.crud2gui.desktop.Crud2GuiDesktopApp</mainClass>
           <options>
-            <option>--enable-native-access=javafx.graphics</option>
+            <option>--enable-native-access=javafx.graphics,javafx.web</option>
           </options>
         </configuration>
       </plugin>

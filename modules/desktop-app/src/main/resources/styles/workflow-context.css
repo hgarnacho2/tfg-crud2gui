@@ -209,6 +209,24 @@
     -fx-font-weight: bold;
 }
 
+.workflow-context-hash-badge {
+    -fx-padding: 3px 6px;
+    -fx-background-color: #e8eaf6;
+    -fx-background-radius: 3px;
+    -fx-text-fill: #3949ab;
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+}
+
+.workflow-context-file-changed-badge {
+    -fx-padding: 3px 6px;
+    -fx-background-color: #fde8e7;
+    -fx-background-radius: 3px;
+    -fx-text-fill: #a33a32;
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+}
+
 .workflow-context-unavailable {
     -fx-text-fill: #a33a32;
     -fx-font-size: 12px;

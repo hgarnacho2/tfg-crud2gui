@@ -237,10 +237,10 @@ sobre el diagrama. El visor mantiene su desplazamiento horizontal cuando es nece
 ### Continuidad de los flujos docentes
 
 El panel docente conserva el contexto del trabajo entre sesiones en
-`%USERPROFILE%/.crud2gui/teacher-workflow-<id>.json`, con un archivo distinto por cuenta
-autenticada. El identificador de Entra se usa para derivar el nombre del archivo y no se
-guarda en claro. El estado guarda referencias a archivos e IDs de proveedor/modelo, no copias
-de los documentos.
+`%USERPROFILE%/.crud2gui/teacher-workflows/<SHA-256(id)>.json`, con un archivo distinto por
+cuenta autenticada. El identificador de Entra se usa para derivar el nombre del archivo y no
+se guarda en claro. El estado guarda referencias a archivos e IDs de proveedor/modelo, no
+copias de los documentos.
 
 El texto filtrado correctamente es la entrada sugerida para «Enunciado >> Modelo»; si no
 hay uno, se sugiere el texto extraído. La validación propone el último modelo Java generado

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.crud2gui.desktop.workflow.WorkflowContext;
 import com.crud2gui.desktop.workflow.ValidationStatus;
+import com.crud2gui.desktop.workflow.WorkflowFileHashes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -37,6 +38,7 @@ public final class TeacherWorkflowContext implements WorkflowContext {
 
     /** Archivo JSON donde se guarda el contexto de esta instancia. */
     private final Path stateFile;
+    private final WorkflowFileHashes fileHashes = new WorkflowFileHashes();
     /** PDF de origen de la etapa de tratamiento del enunciado. */
     private Path statementPdf;
     /** Carpeta fuente del último análisis de código Java. */
@@ -76,12 +78,12 @@ public final class TeacherWorkflowContext implements WorkflowContext {
     private boolean inferredModelManual;
 
     /**
-     * Crea el contexto genérico guardado en el directorio de usuario.
+     * Crea el contexto genérico de la cuenta {@code default} en la carpeta docente.
      *
      * <p>El panel docente usa el constructor por cuenta para mantener estados separados.</p>
      */
     public TeacherWorkflowContext() {
-        this(Path.of(System.getProperty("user.home"), ".crud2gui", "teacher-workflow.json"));
+        this(stateFileFor("default"));
     }
 
     /**
@@ -571,6 +573,16 @@ public final class TeacherWorkflowContext implements WorkflowContext {
     }
 
     @Override
+    public String getFileHash(Path file) {
+        return fileHashes.get(file);
+    }
+
+    @Override
+    public boolean isFileChanged(Path file) {
+        return fileHashes.isChanged(file);
+    }
+
+    @Override
     public ValidationStatus getValidationStatus() {
         return getValidationReport() == null ? ValidationStatus.NOT_VALIDATED : validationStatus;
     }
@@ -658,8 +670,8 @@ public final class TeacherWorkflowContext implements WorkflowContext {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
                     .digest(userId.getBytes(StandardCharsets.UTF_8));
-            return Path.of(System.getProperty("user.home"), ".crud2gui",
-                    "teacher-workflow-" + java.util.HexFormat.of().formatHex(digest) + ".json");
+            return Path.of(System.getProperty("user.home"), ".crud2gui", "teacher-workflows",
+                    java.util.HexFormat.of().formatHex(digest) + ".json");
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException("SHA-256 no está disponible", exception);
         }
@@ -672,7 +684,8 @@ public final class TeacherWorkflowContext implements WorkflowContext {
         }
         try {
             JsonNode root = MAPPER.readTree(stateFile.toFile());
-            if (root == null || root.path("version").asInt(-1) != VERSION) {
+            if (root == null || root.path("version").asInt(-1) != VERSION
+                    || !root.path("fileHashes").isObject()) {
                 logger.warn("TEACHER_WORKFLOW_STATE_VERSION | Se ignora un estado de trabajo incompatible: {}",
                         stateFile);
                 return;
@@ -697,6 +710,10 @@ public final class TeacherWorkflowContext implements WorkflowContext {
             statementTextManual = root.path("statementTextManual").asBoolean(false);
             javaModelManual = root.path("javaModelManual").asBoolean(false);
             inferredModelManual = root.path("inferredModelManual").asBoolean(false);
+            fileHashes.read(root.path("fileHashes"));
+            fileHashes.detectChanges(statementPdf, selectedPromptFile, extractedText, filteredText,
+                    generatedStatementModel, confirmedStatementModel, codeModel, validationReport,
+                    selectedStatementText, selectedJavaModel, selectedInferredModel);
         } catch (IOException | RuntimeException exception) {
             logger.warn("TEACHER_WORKFLOW_STATE_READ_ERROR | No se pudo recuperar el trabajo docente: {}",
                     stateFile, exception);
@@ -772,6 +789,10 @@ public final class TeacherWorkflowContext implements WorkflowContext {
         root.put("inferredModelManual", inferredModelManual);
         Path temporary = stateFile.resolveSibling(stateFile.getFileName() + ".tmp");
         try {
+            fileHashes.capture(statementPdf, selectedPromptFile, extractedText, filteredText,
+                    generatedStatementModel, confirmedStatementModel, codeModel, validationReport,
+                    selectedStatementText, selectedJavaModel, selectedInferredModel);
+            fileHashes.write(root);
             Files.createDirectories(stateFile.getParent());
             MAPPER.writerWithDefaultPrettyPrinter().writeValue(temporary.toFile(), root);
             try {

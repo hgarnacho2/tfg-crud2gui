@@ -41,12 +41,19 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Factorias de controles y composiciones visuales reutilizables de la aplicacion.
- * Asigna clases CSS para separar la presentacion de la construccion de componentes
- * y recibe las acciones de los controladores sin ejecutar logica de autenticacion.
+ * Proporciona factorías para construir los controles y las composiciones visuales compartidas
+ * por las vistas de CRUD2GUI.
  *
- * <p>Los componentes deben crearse y modificarse en el hilo de JavaFX.
- * Cada llamada devuelve una instancia nueva.
+ * <p>Centraliza la configuración repetida de etiquetas, botones, tarjetas, barras de navegación,
+ * indicadores y paneles. Asigna clases CSS para mantener los estilos separados de la construcción
+ * de la interfaz y recibe callbacks para que las vistas o controladores propietarios decidan qué
+ * hacer ante una acción. No coordina la navegación ni implementa lógica de autenticación o de
+ * negocio.
+ *
+ * <p>Los controles JavaFX deben crearse y modificarse en el hilo de la aplicación JavaFX. Sus
+ * propiedades visuales se completan mediante las hojas de estilo y, cuando corresponde, mediante
+ * la configuración adicional de la vista que los utiliza. Cada método de factoría crea una nueva
+ * instancia, salvo que su descripción indique que compone instancias recibidas como argumentos.
  */
 public final class UiComponents {
 
@@ -67,14 +74,30 @@ public final class UiComponents {
         Path get() throws IOException;
     }
 
+    /**
+     * Direcciones disponibles para orientar el conector visual entre pasos de un flujo.
+     */
     public enum Direction {
         UP, DOWN, LEFT, RIGHT
     }
 
-    /** Impide instanciar esta clase de utilidades con metodos estaticos. */
+    /**
+     * Impide crear instancias: esta clase solo ofrece métodos y tipos de utilidad estáticos.
+     */
     private UiComponents() {
     }
 
+    /**
+     * Crea una insignia que identifica el origen de un archivo o carpeta del contexto.
+     *
+     * <p>El texto determina tanto la etiqueta como la explicación del tooltip. Se admiten
+     * {@code ENTRADA}, {@code GENERADO}, {@code SELECCIONADO} y {@code ORIGEN DESCONOCIDO}.
+     *
+     * @param id identificador de la etiqueta para pruebas, accesibilidad o estilos específicos
+     * @param text estado de origen que se mostrará
+     * @return insignia con el estilo de origen y un tooltip explicativo
+     * @throws IllegalArgumentException si {@code text} no corresponde a un origen conocido
+     */
     public static Label contextOriginBadge(String id, String text) {
         Label badge = new Label(text);
         badge.setId(id);
@@ -92,6 +115,54 @@ public final class UiComponents {
         return badge;
     }
 
+    /**
+     * Crea una insignia compacta para la huella SHA-256 de un archivo del contexto.
+     *
+     * <p>La etiqueta muestra los últimos ocho caracteres del digest; el tooltip conserva y
+     * presenta la huella completa.
+     *
+     * @param id identificador de la etiqueta
+     * @param hash huella SHA-256 completa que se mostrará abreviada y en el tooltip
+     * @return insignia con la huella abreviada, tooltip y texto accesible
+     */
+    public static Label contextFileHashBadge(String id, String hash) {
+        String abbreviated = hash.substring(Math.max(0, hash.length() - 8));
+        Label badge = new Label(abbreviated);
+        badge.setId(id);
+        badge.getStyleClass().add("workflow-context-hash-badge");
+        Tooltip tooltip = new Tooltip("Huella SHA-256 completa: " + hash);
+        tooltip.setStyle("-fx-font-size: 12px;");
+        badge.setTooltip(tooltip);
+        badge.setAccessibleText("Últimos ocho caracteres de la huella SHA-256: " + abbreviated);
+        return badge;
+    }
+
+    /**
+     * Crea una insignia que avisa de que el contenido de un archivo difiere de su referencia.
+     *
+     * <p>El tooltip aclara que la huella original guardada en el contexto no se sustituye.
+     *
+     * @param id identificador de la etiqueta
+     * @return insignia «MODIFICADO» con explicación y texto accesible
+     */
+    public static Label contextFileChangedBadge(String id) {
+        Label badge = new Label("MODIFICADO");
+        badge.setId(id);
+        badge.getStyleClass().add("workflow-context-file-changed-badge");
+        Tooltip tooltip = new Tooltip("El contenido no coincide con la huella registrada en el contexto. "
+                + "La huella original se conserva.");
+        tooltip.setStyle("-fx-font-size: 12px;");
+        badge.setTooltip(tooltip);
+        badge.setAccessibleText("El archivo ha cambiado desde que se guardó en el contexto");
+        return badge;
+    }
+
+    /**
+     * Crea el mensaje que se muestra cuando un archivo referenciado por el contexto no está
+     * disponible.
+     *
+     * @return etiqueta con una indicación y un tooltip para recuperar o sustituir el archivo
+     */
     public static Label contextUnavailableLabel() {
         Label label = new Label("Archivo no disponible");
         label.getStyleClass().add("workflow-context-unavailable");
@@ -102,14 +173,34 @@ public final class UiComponents {
         return label;
     }
 
-    public static VBox contextSecondaryFile(String id, String badgeText, Path file) {
+    /**
+     * Construye la fila secundaria de un contexto con el origen, nombre, ruta y acciones del
+     * archivo.
+     *
+     * <p>La huella y la indicación de modificación son opcionales. La ruta mostrada corresponde
+     * a la carpeta contenedora; el botón permite localizar el archivo en el explorador del sistema.
+     *
+     * @param id prefijo de los identificadores asignados a los controles hijos
+     * @param badgeText estado de origen aceptado por {@link #contextOriginBadge(String, String)}
+     * @param file archivo al que se refiere la fila
+     * @param hash huella completa que se mostrará, o {@code null} si no hay huella
+     * @param changed {@code true} para mostrar el aviso de contenido modificado
+     * @return composición vertical con la fila de controles y la ruta de la carpeta
+     */
+    public static VBox contextSecondaryFile(String id, String badgeText, Path file, String hash, boolean changed) {
         Label name = new Label(file.getFileName().toString());
         name.setId(id + "-file");
         name.getStyleClass().add("workflow-context-input-file");
         name.setWrapText(true);
         name.setMinWidth(0);
-        HBox row = new HBox(8, contextOriginBadge(id + "-origin", badgeText), name,
-                revealFileButton(id + "-reveal", file));
+        HBox row = new HBox(8, contextOriginBadge(id + "-origin", badgeText), name);
+        if (hash != null) {
+            row.getChildren().add(contextFileHashBadge(id + "-hash", hash));
+        }
+        if (changed) {
+            row.getChildren().add(contextFileChangedBadge(id + "-changed"));
+        }
+        row.getChildren().add(revealFileButton(id + "-reveal", file));
         row.setAlignment(Pos.CENTER_LEFT);
         Label path = new Label(file.toAbsolutePath().normalize().getParent().toString());
         path.setId(id + "-path");
@@ -118,6 +209,17 @@ public final class UiComponents {
         return new VBox(4, row, path);
     }
 
+    /**
+     * Crea un botón que intenta mostrar un archivo en su carpeta contenedora.
+     *
+     * <p>La acción se adapta al sistema operativo. Si el archivo es nulo o no existe al crear el
+     * botón, este queda oculto o deshabilitado según corresponda. Los errores que ocurran al
+     * ejecutar la acción se registran y se presentan en un diálogo.
+     *
+     * @param id identificador del botón
+     * @param file archivo que se desea localizar; puede ser {@code null}
+     * @return botón de exploración configurado con icono, tooltip y texto accesible
+     */
     public static Button revealFileButton(String id, Path file) {
         SVGPath icon = new SVGPath();
         icon.setContent("M1 4 L6 4 L8 6 L17 6 L17 16 L1 16 Z");
@@ -279,6 +381,15 @@ public final class UiComponents {
         return outputSettings(nameLabel, folderLabel, changeButton, null);
     }
 
+    /**
+     * Construye la tarjeta de destino y las acciones para cambiarlo o, opcionalmente, abrirlo.
+     *
+     * @param nameLabel etiqueta con el nombre del archivo de salida
+     * @param folderLabel etiqueta con la ruta del archivo
+     * @param changeButton botón que permite seleccionar otro destino
+     * @param openButton botón opcional para abrir la carpeta de salida
+     * @return composición con los detalles del destino y sus botones de acción
+     */
     public static VBox outputSettings(Label nameLabel, Label folderLabel, Button changeButton, Button openButton) {
         folderLabel.setMaxWidth(Double.MAX_VALUE);
         VBox card = vBox(List.of("statement-file-card"), nameLabel, folderLabel);
@@ -430,7 +541,15 @@ public final class UiComponents {
         return box;
     }
 
-    /** Crea un estado de validación con símbolo e identificación accesible por test/UI. */
+    /**
+     * Crea una insignia de estado de validación con símbolo, nombre visible e identificadores
+     * estables para las etiquetas y el contenedor.
+     *
+     * @param status estado de validación que determina el símbolo, texto y clases CSS
+     * @param labelId identificador de la etiqueta de estado; se usa como base para los demás IDs
+     * @return insignia horizontal alineada a la izquierda y ajustada a su ancho preferido
+     * @throws NullPointerException si {@code status} o {@code labelId} es {@code null}
+     */
     public static HBox validationStatusBadge(ValidationStatus status, String labelId) {
         Objects.requireNonNull(status, "status");
         Objects.requireNonNull(labelId, "labelId");
@@ -686,7 +805,10 @@ public final class UiComponents {
     }
 
     /**
-     * @return conector visual que indica el orden de los pasos
+     * Crea un conector decorativo cuya forma indica la dirección del siguiente paso.
+     *
+     * @param direction orientación del conector
+     * @return panel transparente a los eventos del ratón que contiene la flecha
      */
     public static StackPane arrowConnector(Direction direction) {
         SVGPath arrow = new SVGPath();

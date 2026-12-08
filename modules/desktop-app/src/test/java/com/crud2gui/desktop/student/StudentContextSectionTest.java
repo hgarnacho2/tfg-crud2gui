@@ -99,6 +99,11 @@ class StudentContextSectionTest {
                     label(section, "student-context-stage-code-folder-path").getText());
             assertEquals("modelo-codigo.json", label(section, "student-context-stage-code-model-file").getText());
             assertEquals("GENERADO", label(section, "student-context-stage-code-model-origin").getText());
+            String codeModelHash = workflow.getFileHash(codeModel);
+            assertEquals(codeModelHash.substring(codeModelHash.length() - 8),
+                    label(section, "student-context-stage-code-model-hash").getText());
+            assertEquals("Huella SHA-256 completa: " + codeModelHash,
+                    label(section, "student-context-stage-code-model-hash").getTooltip().getText());
                 assertEquals(codeModel.toAbsolutePath().normalize().getParent().toString(),
                     label(section, "student-context-stage-code-model-path").getText());
             assertEquals("validacion.json", label(section, "student-context-stage-validation-report-file").getText());
@@ -173,6 +178,24 @@ class StudentContextSectionTest {
             assertEquals("Archivo no disponible",
                     ((Label) codeModel.lookup(".workflow-context-unavailable")).getText());
             assertTrue(((Button) codeModel.lookup("#student-context-stage-code-model-reveal")).isDisabled());
+            return null;
+        });
+    }
+
+    @Test
+    void warnsWhenARegisteredFileChangesBeforeTheContextIsReloaded() throws Exception {
+        Path state = directory.resolve("student-changed.json");
+        Path model = Files.writeString(directory.resolve("changed-model.json"), "original");
+        StudentWorkflowContext context = new StudentWorkflowContext(state);
+        context.recordCodeModel(model);
+        Files.writeString(model, "modified");
+        StudentWorkflowContext restored = new StudentWorkflowContext(state);
+
+        onFx(() -> {
+            StudentContextSection section = new StudentContextSection(restored);
+            Label changed = label(section, "student-context-stage-code-model-changed");
+            assertEquals("MODIFICADO", changed.getText());
+            assertTrue(changed.getTooltip().getText().contains("huella registrada"));
             return null;
         });
     }

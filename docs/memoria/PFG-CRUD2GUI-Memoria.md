@@ -2196,9 +2196,16 @@ El identificador se hashea con SHA-256 para evitar exponer directamente el OID d
   "selectedInferredModel": "/ruta/absoluta/modelo/enunciado.json",
   "inferredModelManual": false,
   "validationReport": "/ruta/absoluta/reporte/validacion.json",
-  "validationStatus": "READY_FOR_CRUD"
+  "validationStatus": "READY_FOR_CRUD",
+  "fileHashes": {
+    "/ruta/absoluta/modelo/generado.json": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+  }
 }
 ```
+
+El objeto `fileHashes` asocia cada archivo registrado con su huella SHA-256. Al cargar el
+contexto, se vuelve a calcular la huella y se compara con la guardada para detectar cambios.
+Los contextos de prueba anteriores que no incluyen este objeto se ignoran.
 
 **Campos específicos del contexto docente:**
 

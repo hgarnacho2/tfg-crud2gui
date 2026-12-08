@@ -82,11 +82,14 @@ public final class StudentContextSection extends Section {
                 "Todavía no se ha generado ni seleccionado un modelo.", null);
         if (displayedModel != null) {
             addStageBadge(codeModel, "code-model", manualModel ? "SELECCIONADO" : "GENERADO");
+            // Añade la insignia de huella y la insignia de archivo no disponible si corresponde
+            addStageHashBadge(codeModel, "code-model", displayedModel);
             addUnavailableNotice(codeModel, displayedModel);
         }
         if (manualModel && generatedModel != null && !generatedModel.equals(selectedModel)) {
             codeModel.getChildren().add(UiComponents.contextSecondaryFile(
-                "student-context-code-model-generated", "GENERADO", generatedModel));
+                "student-context-code-model-generated", "GENERADO", generatedModel,
+                workflow.getFileHash(generatedModel), workflow.isFileChanged(generatedModel)));
         }
         codeLane.getChildren().add(codeModel);
         Path validationReport = workflow.getValidationReport();
@@ -94,6 +97,7 @@ public final class StudentContextSection extends Section {
             validationReport, "Todavía no se ha generado el informe.", null);
         if (validationReport != null) {
             addStageBadge(validation, "validation-report", "GENERADO");
+            addStageHashBadge(validation, "validation-report", validationReport);
         }
         javafx.scene.layout.HBox validationHeader = (javafx.scene.layout.HBox) validation.getChildren().get(0);
         validationHeader.setMaxWidth(Double.MAX_VALUE);
@@ -118,6 +122,7 @@ public final class StudentContextSection extends Section {
             if (workflow.isInferredModelManual()) {
                 addStageBadge(reference, "valid-model", "SELECCIONADO");
             }
+            addStageHashBadge(reference, "valid-model", referenceModel);
             addUnavailableNotice(reference, referenceModel);
         }
         referenceLane.getChildren().add(reference);
@@ -171,6 +176,7 @@ public final class StudentContextSection extends Section {
         VBox input = stage(id, title, type, file, emptyMessage, null);
         if (file != null) {
             addStageBadge(input, id, "ENTRADA");
+            addStageHashBadge(input, id, file);
         }
         lane.getChildren().add(input);
     }
@@ -224,6 +230,20 @@ public final class StudentContextSection extends Section {
     private void addStageBadge(VBox stage, String id, String text) {
         HBox header = (HBox) stage.getChildren().get(0);
         header.getChildren().add(UiComponents.contextOriginBadge("student-context-stage-" + id + "-origin", text));
+    }
+
+    private void addStageHashBadge(VBox stage, String id, Path file) {
+        String hash = workflow.getFileHash(file);
+        if (hash != null) {
+            HBox header = (HBox) stage.getChildren().get(0);
+            header.getChildren().add(UiComponents.contextFileHashBadge(
+                "student-context-stage-" + id + "-hash", hash));
+        }
+        if (workflow.isFileChanged(file)) {
+            HBox header = (HBox) stage.getChildren().get(0);
+            header.getChildren().add(UiComponents.contextFileChangedBadge(
+                "student-context-stage-" + id + "-changed"));
+        }
     }
 
     private void addUnavailableNotice(VBox stage, Path file) {

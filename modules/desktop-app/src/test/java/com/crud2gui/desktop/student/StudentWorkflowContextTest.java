@@ -53,4 +53,39 @@ class StudentWorkflowContextTest {
         assertTrue(Files.exists(javaModel));
         assertTrue(Files.exists(expectedModel));
     }
+
+    @Test
+    void persistsTheInitialFileHashWithoutRecalculatingItOnLaterChanges() throws Exception {
+        Path stateFile = directory.resolve("student-workflow.json");
+        Path model = Files.writeString(directory.resolve("model.json"), "abc");
+        Path reference = Files.writeString(directory.resolve("reference.json"), "{}");
+        StudentWorkflowContext context = new StudentWorkflowContext(stateFile);
+
+        context.recordCodeModel(model);
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                context.getFileHash(model));
+
+        Files.writeString(model, "changed");
+        context.selectInferredModel(reference);
+
+        StudentWorkflowContext restored = new StudentWorkflowContext(stateFile);
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                restored.getFileHash(model));
+        assertTrue(restored.isFileChanged(model));
+        assertFalse(restored.isFileChanged(reference));
+        assertNull(restored.getFileHash(directory));
+    }
+
+    @Test
+    void ignoresOldVersionOneContextWithoutFileHashes() throws Exception {
+        Path stateFile = directory.resolve("old-student-workflow.json");
+        Path oldModel = Files.writeString(directory.resolve("old-model.json"), "{}");
+        Files.writeString(stateFile, "{\"version\":1,\"codeModel\":\""
+                + oldModel.toString().replace("\\", "\\\\") + "\"}");
+
+        StudentWorkflowContext context = new StudentWorkflowContext(stateFile);
+
+        assertFalse(context.hasSavedContext());
+        assertNull(context.getGeneratedCodeModel());
+    }
 }

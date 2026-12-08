@@ -76,7 +76,7 @@ public final class TeacherContextSection extends Section {
             "Todavía no se ha extraído el texto.", null);
         if (extractedText != null) {
             addStageBadge(extracted, "statement-extracted",
-                manualText && selectedText.equals(extractedText) ? "SELECCIONADO" : "GENERADO");
+                manualText && selectedText.equals(extractedText) ? "SELECCIONADO" : "GENERADO", extractedText);
         }
         statement.getChildren().add(extracted);
 
@@ -85,12 +85,14 @@ public final class TeacherContextSection extends Section {
         VBox filtered = stage("statement-filtered", "Texto filtrado", "TXT", displayedText,
             "Todavía no se ha generado ni seleccionado el texto filtrado.", null);
         if (displayedText != null) {
-            addStageBadge(filtered, "statement-filtered", manualFiltered ? "SELECCIONADO" : "GENERADO");
+            addStageBadge(filtered, "statement-filtered", manualFiltered ? "SELECCIONADO" : "GENERADO",
+                displayedText);
             addUnavailableNotice(filtered, displayedText);
         }
         if (manualFiltered && filteredText != null && !filteredText.equals(selectedText)) {
             filtered.getChildren().add(UiComponents.contextSecondaryFile(
-                "teacher-context-statement-filtered-generated", "GENERADO", filteredText));
+                "teacher-context-statement-filtered-generated", "GENERADO", filteredText,
+                workflow.getFileHash(filteredText), workflow.isFileChanged(filteredText)));
         }
         statement.getChildren().add(filtered);
         VBox inferredModel = stage("statement-model", "Modelo inferido del enunciado", "JSON",
@@ -98,7 +100,8 @@ public final class TeacherContextSection extends Section {
         if (workflow.getGeneratedStatementModel() != null) {
             addStageBadge(inferredModel, "statement-model",
                 !workflow.isStatementModelOriginKnown() ? "ORIGEN DESCONOCIDO"
-                    : workflow.isStatementModelLocal() ? "SELECCIONADO" : "GENERADO");
+                    : workflow.isStatementModelLocal() ? "SELECCIONADO" : "GENERADO",
+                workflow.getGeneratedStatementModel());
         }
         inferredModel.getChildren().add(promptInput(workflow.getSelectedPromptFile()));
         statement.getChildren().add(inferredModel);
@@ -118,7 +121,8 @@ public final class TeacherContextSection extends Section {
         VBox validation = stage("validation-report", "Validación de modelos", "INFORME JSON",
             validationReport, "Todavía no se ha generado el informe.", null);
         if (validationReport != null) {
-            addStageBadge(validation, "validation-report", "GENERADO");
+            // Añade la insignia de estado de validación y la insignia de origen del informe
+            addStageBadge(validation, "validation-report", "GENERADO", validationReport);
         }
         HBox validationHeader = (HBox) validation.getChildren().get(0);
         validationHeader.setMaxWidth(Double.MAX_VALUE);
@@ -194,6 +198,15 @@ public final class TeacherContextSection extends Section {
         fileName.setMinWidth(0);
         HBox row = new HBox(8, badge, fileName, UiComponents.revealFileButton(
             "teacher-context-model-prompt-reveal", prompt));
+        String hash = workflow.getFileHash(prompt);
+        if (hash != null) {
+            row.getChildren().add(row.getChildren().size() - 1,
+                UiComponents.contextFileHashBadge("teacher-context-model-prompt-hash", hash));
+        }
+        if (workflow.isFileChanged(prompt)) {
+            row.getChildren().add(row.getChildren().size() - 1,
+                UiComponents.contextFileChangedBadge("teacher-context-model-prompt-changed"));
+        }
         row.setAlignment(Pos.CENTER_LEFT);
         return row;
     }
@@ -222,9 +235,18 @@ public final class TeacherContextSection extends Section {
         return row;
     }
 
-    private void addStageBadge(VBox stage, String id, String text) {
+    private void addStageBadge(VBox stage, String id, String text, Path file) {
         HBox header = (HBox) stage.getChildren().get(0);
         header.getChildren().add(UiComponents.contextOriginBadge("teacher-context-stage-" + id + "-origin", text));
+        String hash = workflow.getFileHash(file);
+        if (hash != null) {
+            header.getChildren().add(UiComponents.contextFileHashBadge(
+                "teacher-context-stage-" + id + "-hash", hash));
+        }
+        if (workflow.isFileChanged(file)) {
+            header.getChildren().add(UiComponents.contextFileChangedBadge(
+                "teacher-context-stage-" + id + "-changed"));
+        }
     }
 
     private VBox modelStage(String id, String generatedTitle, String selectedTitle, Path generated, Path selected,
@@ -233,12 +255,13 @@ public final class TeacherContextSection extends Section {
         Path displayed = selectedManually ? selected : generated;
         VBox result = stage(id, selectedManually ? selectedTitle : generatedTitle, "JSON", displayed, emptyMessage, null);
         if (displayed != null) {
-            addStageBadge(result, id, selectedManually ? "SELECCIONADO" : "GENERADO");
+            addStageBadge(result, id, selectedManually ? "SELECCIONADO" : "GENERADO", displayed);
             addUnavailableNotice(result, displayed);
         }
         if (selectedManually && generated != null && !generated.equals(selected)) {
             result.getChildren().add(UiComponents.contextSecondaryFile(
-                "teacher-context-" + id + "-generated", "GENERADO", generated));
+                "teacher-context-" + id + "-generated", "GENERADO", generated,
+                workflow.getFileHash(generated), workflow.isFileChanged(generated)));
         }
         return result;
     }
@@ -252,7 +275,7 @@ public final class TeacherContextSection extends Section {
     private void addStage(VBox lane, String id, String title, String type, Path file, String emptyMessage) {
         VBox input = stage(id, title, type, file, emptyMessage, null);
         if (file != null) {
-            addStageBadge(input, id, "ENTRADA");
+            addStageBadge(input, id, "ENTRADA", file);
         }
         lane.getChildren().add(input);
     }
