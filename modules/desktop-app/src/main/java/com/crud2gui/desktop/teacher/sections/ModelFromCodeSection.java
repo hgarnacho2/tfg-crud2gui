@@ -6,6 +6,7 @@ import com.crud2gui.desktop.ui.JsonEditorViewer;
 import com.crud2gui.desktop.ui.FileDialogs;
 import com.crud2gui.desktop.ui.Section;
 import com.crud2gui.desktop.ui.UiComponents;
+import com.crud2gui.desktop.workflow.WorkflowFileHashes;
 import com.crud2gui.desktop.workflow.WorkflowContext;
 import com.crud2gui.javamodelextractor.JavaModelOutput;
 import com.crud2gui.javamodelextractor.ProjectParser;
@@ -44,7 +45,19 @@ import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.BiFunction;
 
-/** Sección para extraer un modelo de clases desde código fuente Java. */
+/**
+ * Sección del flujo docente que selecciona una carpeta Java, extrae su modelo de clases y muestra
+ * tanto el JSON resultante como su diagrama UML.
+ *
+ * <p>La extracción se ejecuta en segundo plano. La sección verifica que los ficheros de código Java no cambien
+ * durante el análisis, guarda el modelo en la carpeta de salida y, si se proporciona un
+ * {@link WorkflowContext}, registra el modelo y sus huellas para vincularlo con el código de
+ * origen. Si el análisis detecta varias candidatas igualmente puntuadas para la clase gestora,
+ * permite elegir cuál mostrar en el diagrama.</p>
+ *
+ * <p>Esta clase gestiona la interfaz y coordina la extracción; el análisis del código Java y la
+ * serialización del modelo se delegan a {@link ProjectParser} y {@link ModelIO}.</p>
+ */
 public class ModelFromCodeSection extends Section {
 
     private final Function<Window, File> chooseCodeFolder;
@@ -96,7 +109,9 @@ public class ModelFromCodeSection extends Section {
     private boolean extracting;
     private boolean loadingFolderContents;
 
-    /** Crea la sección con un selector de carpetas del sistema. */
+    /**
+     * Crea la sección con los selectores de carpetas predeterminados y sin contexto persistente.
+     */
     public ModelFromCodeSection() {
         this("MODELO DESDE CÓDIGO",
             owner -> FileDialogs.chooseDirectory(owner, null, "Seleccionar carpeta con código Java"),
@@ -104,6 +119,15 @@ public class ModelFromCodeSection extends Section {
             defaultOutputDirectory(), null);
     }
 
+    /**
+     * Crea la sección con los selectores predeterminados y el contexto de trabajo indicado.
+     *
+     * <p>Si el contexto contiene una carpeta de código y un modelo generado disponibles, se
+     * restauran al inicializar la sección.</p>
+     *
+     * @param workflow contexto que conserva las selecciones y registra el modelo generado;
+     *                 puede ser {@code null}
+     */
     public ModelFromCodeSection(WorkflowContext workflow) {
         this("MODELO DESDE CÓDIGO",
             owner -> FileDialogs.chooseDirectory(owner, null, "Seleccionar carpeta con código Java"),
@@ -111,23 +135,57 @@ public class ModelFromCodeSection extends Section {
             defaultOutputDirectory(), workflow);
     }
 
+    /**
+     * Crea la sección con una ruta de navegación personalizada y un contexto de trabajo.
+     *
+     * @param breadcrumb texto de navegación de la sección
+     * @param workflow contexto que conserva las selecciones y registra el modelo generado;
+     *                 puede ser {@code null}
+     */
     public ModelFromCodeSection(String breadcrumb, WorkflowContext workflow) {
         this(breadcrumb, owner -> FileDialogs.chooseDirectory(owner, null, "Seleccionar carpeta con código Java"),
                 (owner, current) -> FileDialogs.chooseDirectory(owner, current, "Seleccionar carpeta de salida"),
                 defaultOutputDirectory(), workflow);
     }
 
+    /**
+     * Crea la sección con un selector de carpetas de código sustituible.
+     *
+     * <p>Constructor de paquete utilizado para inyectar selectores, por ejemplo, en pruebas.</p>
+     *
+     * @param chooseCodeFolder función que abre el selector de carpeta Java
+     */
     ModelFromCodeSection(Function<Window, File> chooseCodeFolder) {
         this("MODELO DESDE CÓDIGO", chooseCodeFolder,
                 (owner, current) -> FileDialogs.chooseDirectory(owner, current, "Seleccionar carpeta de salida"),
                 defaultOutputDirectory(), null);
     }
 
+    /**
+     * Crea la sección con selectores de entrada y salida sustituibles y una carpeta de salida inicial.
+     *
+     * <p>Constructor de paquete utilizado para controlar los diálogos y las rutas en pruebas.</p>
+     *
+     * @param chooseCodeFolder función que abre el selector de carpeta Java
+     * @param chooseOutputFolder función que abre el selector de carpeta de salida, recibiendo
+     *                           la ventana propietaria y la carpeta actual
+     * @param outputDirectory carpeta inicial donde se guardarán los modelos
+     */
     ModelFromCodeSection(Function<Window, File> chooseCodeFolder,
                         BiFunction<Window, Path, File> chooseOutputFolder, Path outputDirectory) {
         this("MODELO DESDE CÓDIGO", chooseCodeFolder, chooseOutputFolder, outputDirectory, null);
     }
 
+    /**
+     * Inicializa controles, acciones y paneles para los tres pasos de extracción del modelo.
+     *
+     * @param breadcrumb texto de navegación mostrado por la sección
+     * @param chooseCodeFolder función que permite escoger la carpeta con código Java
+     * @param chooseOutputFolder función que permite escoger dónde guardar el JSON generado
+     * @param outputDirectory carpeta de salida inicial
+     * @param workflow contexto opcional para restaurar y registrar el estado del flujo
+     * @throws NullPointerException si alguno de los selectores o {@code outputDirectory} es nulo
+     */
     private ModelFromCodeSection(String breadcrumb, Function<Window, File> chooseCodeFolder,
                         BiFunction<Window, Path, File> chooseOutputFolder, Path outputDirectory,
                         WorkflowContext workflow) {
@@ -165,6 +223,12 @@ public class ModelFromCodeSection extends Section {
         folderTree.setPrefHeight(300);
         folderTree.setMaxHeight(Double.MAX_VALUE);
         folderTree.setCellFactory(ignored -> new TreeCell<>() {
+            /**
+             * Actualiza el texto y el estilo de la celda para la entrada de carpeta o archivo.
+             *
+             * @param entry entrada representada por esta celda
+             * @param empty indica que la celda no contiene una entrada
+             */
             @Override
             protected void updateItem(FolderEntry entry, boolean empty) {
                 super.updateItem(entry, empty);
@@ -225,11 +289,23 @@ public class ModelFromCodeSection extends Section {
         managerSelector.getStyleClass().add("model-llm-selector");
         managerSelector.setMaxWidth(Double.MAX_VALUE);
         managerSelector.setConverter(new StringConverter<>() {
+            /**
+             * Convierte una candidata a la etiqueta que se muestra en el selector.
+             *
+             * @param candidate candidata a clase gestora
+             * @return nombre legible de la clase y su nivel de confianza, o cadena vacía si es nula
+             */
             @Override
             public String toString(ManagerCandidate candidate) {
                 return candidate == null ? "" : managerOptionLabel(candidate);
             }
 
+            /**
+             * No permite convertir texto introducido por el usuario en una candidata.
+             *
+             * @param value texto que se intentaría convertir
+             * @return siempre {@code null}, ya que el selector solo admite opciones predefinidas
+             */
             @Override
             public ManagerCandidate fromString(String value) {
                 return null;
@@ -288,6 +364,14 @@ public class ModelFromCodeSection extends Section {
         restoreCodeFolder();
     }
 
+    /**
+     * Muestra el panel del paso indicado si dicho paso está habilitado.
+     *
+     * <p>Al abrir el diagrama, desplaza su visor al inicio para mostrarlo desde la esquina
+     * superior izquierda.</p>
+     *
+     * @param index índice del paso que se quiere mostrar
+     */
     private void showStep(int index) {
         if (steps.get(index).isDisabled()) {
             return;
@@ -303,6 +387,12 @@ public class ModelFromCodeSection extends Section {
         }
     }
 
+    /**
+     * Abre el selector de carpeta Java y muestra la carpeta elegida.
+     *
+     * <p>Si se cancela el diálogo no cambia la selección. Si la ruta elegida no es una carpeta,
+     * presenta un error en el estado de selección.</p>
+     */
     private void selectFolder() {
         File folder = chooseCodeFolder.apply(getScene() == null ? null : getScene().getWindow());
         if (folder == null) {
@@ -315,6 +405,9 @@ public class ModelFromCodeSection extends Section {
         showCodeFolder(folder.toPath().toAbsolutePath().normalize(), true);
     }
 
+    /**
+     * Restaura la carpeta guardada en el contexto si todavía existe y es legible.
+     */
     private void restoreCodeFolder() {
         if (workflow == null) {
             return;
@@ -325,6 +418,17 @@ public class ModelFromCodeSection extends Section {
         }
     }
 
+    /**
+     * Actualiza la interfaz para una carpeta de código y carga su árbol de contenido en segundo plano.
+     *
+     * <p>Si la carpeta acaba de seleccionarse, la registra en el contexto e invalida el modelo
+     * generado anteriormente. Si se está restaurando una selección guardada, intenta restaurar
+     * también el modelo una vez cargado el árbol.</p>
+     *
+     * @param selectedFolder carpeta Java que se mostrará
+     * @param persistSelection {@code true} para guardar la selección en el contexto e invalidar
+     *                         el modelo anterior; {@code false} para restaurarla
+     */
     private void showCodeFolder(Path selectedFolder, boolean persistSelection) {
         sourceFolder = selectedFolder;
         if (persistSelection && workflow != null) {
@@ -376,6 +480,12 @@ public class ModelFromCodeSection extends Section {
         });
     }
 
+    /**
+     * Restaura el JSON del último modelo generado y actualiza su visor y diagrama.
+     *
+     * <p>Si el modelo no está disponible o no se puede leer o interpretar, deja un mensaje que
+     * invita a volver a extraerlo.</p>
+     */
     private void restoreGeneratedModel() {
         Path modelPath = workflow == null ? null : workflow.getGeneratedCodeModel();
         if (modelPath == null) {
@@ -401,6 +511,17 @@ public class ModelFromCodeSection extends Section {
         }
     }
 
+    /**
+     * Extrae el modelo de la carpeta Java seleccionada y coordina las actualizaciones de interfaz.
+     *
+     * <p>La tarea calcula la huella de los ficheros de código Java antes y después del análisis, rechaza una
+     * extracción si no encuentra archivos o tipos Java, y cancela si los ficheros de código Java cambian durante
+     * el proceso. Si termina correctamente, guarda un JSON nuevo, registra sus huellas en el
+     * contexto cuando existe y prepara el diagrama y las candidatas de clase gestora.</p>
+     *
+     * <p>La llamada no hace nada si no hay carpeta seleccionada o si ya hay una carga o extracción
+     * en curso. Los errores se registran y se presentan en el estado de extracción.</p>
+     */
     private void extractModel() {
         if (sourceFolder == null || extracting || loadingFolderContents) {
             return;
@@ -413,6 +534,7 @@ public class ModelFromCodeSection extends Section {
         showStatus(extractionStatus, "Analizando los ficheros Java de la carpeta seleccionada...", false);
 
         runTask(() -> {
+            String sourceHashBefore = WorkflowFileHashes.calculate(folder);
             ProjectModel model = new ProjectParser().parse(folder);
             if (model.source().filesParsed() == 0) {
                 throw new IOException("No se encontraron ficheros .java en la carpeta seleccionada.");
@@ -420,15 +542,20 @@ public class ModelFromCodeSection extends Section {
             if (model.types().isEmpty()) {
                 throw new IOException("No se pudieron extraer tipos Java de los ficheros encontrados.");
             }
+            String sourceHashAfter = WorkflowFileHashes.calculate(folder);
+            if (!sourceHashBefore.equals(sourceHashAfter)) {
+                throw new IOException("La carpeta Java cambió durante la extracción. Vuelve a obtener el modelo.");
+            }
             String json = ModelIO.toJson(model);
             Files.createDirectories(destination);
             Path resultPath = uniqueOutputPath(destination.resolve(JavaModelOutput.fileName(folder)));
             Files.writeString(resultPath, json, StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW);
-            return new ExtractedModel(model, json, resultPath);
+            String modelHash = WorkflowFileHashes.calculate(resultPath);
+            return new ExtractedModel(model, json, resultPath, sourceHashAfter, modelHash);
         }, result -> {
             showGeneratedModel(result.outputPath());
             if (workflow != null) {
-                workflow.recordCodeModel(result.outputPath());
+                workflow.recordCodeModel(result.outputPath(), result.sourceHash(), result.modelHash());
             }
             configureManagerSelection(result.model());
             String warnings = result.model().source().warnings().isEmpty()
@@ -451,6 +578,13 @@ public class ModelFromCodeSection extends Section {
         });
     }
 
+    /**
+     * Abre el visor del JSON generado y actualiza su nombre, ubicación y visibilidad.
+     *
+     * <p>Si no se puede crear el visor, registra el error y deja la interfaz sin actualizar.</p>
+     *
+     * @param modelPath ruta del modelo JSON que se mostrará
+     */
     private void showGeneratedModel(Path modelPath) {
         try {
             generatedModelViewer = new JsonEditorViewer(modelPath, false);
@@ -465,10 +599,20 @@ public class ModelFromCodeSection extends Section {
         generatedModel.setManaged(true);
     }
 
+    /**
+     * Devuelve el visor asociado al modelo generado, principalmente para comprobar la vista.
+     *
+     * @return visor actual, o {@code null} si todavía no se ha mostrado un modelo
+     */
     JsonEditorViewer generatedModelViewer() {
         return generatedModelViewer;
     }
 
+    /**
+     * Invalida el modelo y el diagrama visibles, y restablece los controles de extracción.
+     *
+     * <p>No elimina archivos de salida ni borra directamente las referencias del contexto.</p>
+     */
     private void invalidateModel() {
         steps.get(2).setDisable(true);
         steps.get(1).pseudoClassStateChanged(COMPLETED, false);
@@ -488,6 +632,14 @@ public class ModelFromCodeSection extends Section {
         managerSelectionPrompt.setManaged(false);
     }
 
+    /**
+     * Configura el diagrama y el selector cuando hay varias candidatas a clase gestora empatadas.
+     *
+     * <p>La candidata detectada se usa como selección inicial si forma parte del empate.
+     * Si no hay empate, el selector y su indicación permanecen ocultos.</p>
+     *
+     * @param model modelo extraído que contiene el análisis de clase gestora
+     */
     private void configureManagerSelection(ProjectModel model) {
         List<ManagerCandidate> candidates = managerCandidates(model);
         double highestScore = candidates.stream()
@@ -514,6 +666,12 @@ public class ModelFromCodeSection extends Section {
         }
     }
 
+    /**
+     * Reúne, deduplica y ordena la candidata a clase gestora detectada y sus alternativas.
+     *
+     * @param model modelo cuyo análisis aporta las candidatas
+     * @return candidatas con identificador, ordenadas por puntuación descendente y luego por ID
+     */
     private static List<ManagerCandidate> managerCandidates(ProjectModel model) {
         if (model.analysis() == null || model.analysis().managerClass() == null) {
             return List.of();
@@ -532,6 +690,15 @@ public class ModelFromCodeSection extends Section {
                 .toList();
     }
 
+    /**
+     * Construye la etiqueta de una candidata para mostrarla en el selector.
+     *
+     * <p>Usa el nombre de tipo si es único en el modelo; si hay nombres repetidos o no se encuentra
+     * el tipo, muestra el identificador. Añade el nivel de confianza de la candidata.</p>
+     *
+     * @param candidate candidata que se representará
+     * @return nombre o identificador de clase seguido de su nivel de confianza
+     */
     private String managerOptionLabel(ManagerCandidate candidate) {
         TypeInfo type = classDiagram.getModel() == null ? null : classDiagram.getModel().types().stream()
                 .filter(item -> item.id().equals(candidate.id()))
@@ -553,6 +720,9 @@ public class ModelFromCodeSection extends Section {
         };
     }
 
+    /**
+     * Habilita o deshabilita acciones según haya una carga o extracción en curso.
+     */
     private void updateControls() {
         boolean busy = extracting || loadingFolderContents;
         selectFolderButton.setDisable(busy);
@@ -563,6 +733,11 @@ public class ModelFromCodeSection extends Section {
         steps.get(1).setDisable(busy || sourceFolder == null);
     }
 
+    /**
+     * Muestra u oculta conjuntamente el árbol de archivos y el visor de código fuente.
+     *
+     * @param visible {@code true} para mostrar y gestionar el navegador
+     */
     private void setCodeBrowserVisible(boolean visible) {
         codeBrowser.setVisible(visible);
         codeBrowser.setManaged(visible);
@@ -570,6 +745,16 @@ public class ModelFromCodeSection extends Section {
         folderTree.setManaged(visible);
     }
 
+    /**
+     * Lee recursivamente el contenido de una carpeta para construir el árbol del navegador.
+     *
+     * <p>Ordena primero las subcarpetas y luego los archivos, ambos alfabéticamente sin distinguir
+     * mayúsculas. No sigue enlaces simbólicos a directorios.</p>
+     *
+     * @param directory carpeta cuyo contenido se leerá
+     * @return entrada raíz con sus subcarpetas y archivos
+     * @throws IOException si no se puede listar alguna carpeta
+     */
     private static FolderEntry readFolderTree(Path directory) throws IOException {
         List<Path> children;
         try (var entries = Files.list(directory)) {
@@ -589,27 +774,59 @@ public class ModelFromCodeSection extends Section {
         return new FolderEntry(name, directory, true, childEntries);
     }
 
+    /**
+     * Convierte una entrada del árbol de archivos en un nodo JavaFX con sus descendientes.
+     *
+     * @param entry entrada que se convertirá
+     * @return nodo JavaFX equivalente
+     */
     private static TreeItem<FolderEntry> toTreeItem(FolderEntry entry) {
         TreeItem<FolderEntry> item = new TreeItem<>(entry);
         entry.children().stream().map(ModelFromCodeSection::toTreeItem).forEach(item.getChildren()::add);
         return item;
     }
 
+    /**
+     * Expande recursivamente un nodo y todos sus descendientes en el árbol JavaFX.
+     *
+     * @param item nodo que se expandirá
+     */
     private static void expandTree(TreeItem<FolderEntry> item) {
         item.setExpanded(true);
         item.getChildren().forEach(ModelFromCodeSection::expandTree);
     }
 
+    /**
+     * Representa una carpeta o archivo del árbol mostrado en el navegador de código.
+     *
+     * @param name nombre visible de la entrada
+     * @param path ruta correspondiente en el sistema de archivos
+     * @param directory {@code true} si la entrada representa una carpeta
+     * @param children entradas hijas; una copia inmutable evita cambios posteriores
+     */
     private record FolderEntry(String name, Path path, boolean directory, List<FolderEntry> children) {
+        /**
+         * Sustituye la lista de descendientes por una copia inmutable.
+         */
         private FolderEntry {
             children = List.copyOf(children);
         }
     }
 
+    /**
+     * Obtiene la carpeta predeterminada para guardar modelos Java extraídos.
+     *
+     * @return directorio predeterminado definido por {@link JavaModelOutput}
+     */
     private static Path defaultOutputDirectory() {
         return JavaModelOutput.defaultDirectory();
     }
 
+    /**
+     * Abre el selector de carpeta de salida y actualiza la ruta si el usuario elige otra.
+     *
+     * <p>Los modelos ya generados no se mueven al cambiar la carpeta.</p>
+     */
     private void changeOutputFolder() {
         File folder = chooseOutputFolder.apply(getScene() == null ? null : getScene().getWindow(), outputFolder);
         if (folder != null) {
@@ -620,6 +837,11 @@ public class ModelFromCodeSection extends Section {
         }
     }
 
+    /**
+     * Solicita abrir la carpeta de salida actual en el explorador del sistema.
+     *
+     * <p>Si no se puede abrir, registra el error y lo muestra en el estado de extracción.</p>
+     */
     private void openOutputFolder() {
         Path folder = outputFolder;
         openOutputFolder(folder, () -> { }, failure -> {
@@ -628,5 +850,15 @@ public class ModelFromCodeSection extends Section {
                 }, () -> { });
     }
 
-    private record ExtractedModel(ProjectModel model, String json, Path outputPath) { }
+    /**
+     * Agrupa los resultados de una extracción antes de actualizarlos en la interfaz.
+     *
+     * @param model modelo de clases extraído
+     * @param json representación JSON serializada del modelo
+     * @param outputPath ruta del archivo JSON guardado
+     * @param sourceHash huella de los ficheros de código Java tras completar el análisis
+     * @param modelHash huella del archivo JSON generado
+     */
+    private record ExtractedModel(ProjectModel model, String json, Path outputPath, String sourceHash,
+                                  String modelHash) { }
 }

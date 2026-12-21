@@ -3,6 +3,7 @@ package com.crud2gui.desktop.teacher.sections;
 import com.crud2gui.desktop.ui.ClassDiagramView;
 import com.crud2gui.desktop.teacher.TeacherWorkflowContext;
 import com.crud2gui.desktop.workflow.WorkflowContext;
+import com.crud2gui.desktop.workflow.WorkflowFileHashes;
 import com.crud2gui.javamodelextractor.ProjectParser;
 import com.crud2gui.model.ModelIO;
 import com.crud2gui.model.ManagerCandidate;
@@ -310,6 +311,37 @@ class ModelFromCodeSectionTest {
             assertTrue(Files.isRegularFile(output.resolve(expectedName)));
             return null;
         });
+    }
+
+    @Test
+    void recordsHashesForTheExactSourcesAndGeneratedModel() throws Exception {
+        Path sourceFolder = Files.createDirectory(directory.resolve("tracked-src"));
+        Files.writeString(sourceFolder.resolve("Tracked.java"), "class Tracked {}");
+        Path output = directory.resolve("tracked-output");
+        String oldOutput = System.getProperty("JAVA_MODEL_OUTPUT_DIR");
+        System.setProperty("JAVA_MODEL_OUTPUT_DIR", output.toString());
+        try {
+            TeacherWorkflowContext workflow = new TeacherWorkflowContext(directory.resolve("tracked-workflow.json"));
+            workflow.selectCodeFolder(sourceFolder);
+            ModelFromCodeSection section = onFx(() -> new ModelFromCodeSection("MODELO DESDE CÓDIGO", workflow));
+            awaitFolderTree(section);
+            onFx(() -> {
+                ((Button) section.lookup("#model-code-extract-model")).fire();
+                return null;
+            });
+
+            awaitStatus(section, "Modelo obtenido correctamente.");
+
+            assertEquals(WorkflowFileHashes.calculate(sourceFolder), workflow.getCodeModelSourceHash());
+            assertEquals(WorkflowFileHashes.calculate(workflow.getGeneratedCodeModel()),
+                    workflow.getGeneratedCodeModelHash());
+        } finally {
+            if (oldOutput == null) {
+                System.clearProperty("JAVA_MODEL_OUTPUT_DIR");
+            } else {
+                System.setProperty("JAVA_MODEL_OUTPUT_DIR", oldOutput);
+            }
+        }
     }
 
     @Test

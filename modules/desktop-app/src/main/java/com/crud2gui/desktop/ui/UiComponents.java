@@ -88,6 +88,24 @@ public final class UiComponents {
     }
 
     /**
+     * Crea una insignia que identifica el tipo de archivo o resultado de una etapa del contexto.
+     *
+     * @param id identificador de la etiqueta
+     * @param type tipo de archivo o resultado que se mostrará
+     * @return insignia con un tooltip que explica el significado de su etiqueta
+     */
+    public static Label contextStageTypeBadge(String id, String type) {
+        Label badge = new Label(type);
+        badge.setId(id);
+        badge.getStyleClass().add("workflow-context-stage-type");
+        Tooltip tooltip = new Tooltip("Tipo de archivo o resultado asociado a esta etapa: " + type + ".");
+        tooltip.setStyle("-fx-font-size: 12px;");
+        badge.setTooltip(tooltip);
+        badge.setAccessibleText("Tipo de archivo o resultado: " + type);
+        return badge;
+    }
+
+    /**
      * Crea una insignia que identifica el origen de un archivo o carpeta del contexto.
      *
      * <p>El texto determina tanto la etiqueta como la explicación del tooltip. Se admiten
@@ -133,7 +151,7 @@ public final class UiComponents {
         Tooltip tooltip = new Tooltip("Huella SHA-256 completa: " + hash);
         tooltip.setStyle("-fx-font-size: 12px;");
         badge.setTooltip(tooltip);
-        badge.setAccessibleText("Últimos ocho caracteres de la huella SHA-256: " + abbreviated);
+        badge.setAccessibleText("Huella SHA-256 completa: " + hash);
         return badge;
     }
 

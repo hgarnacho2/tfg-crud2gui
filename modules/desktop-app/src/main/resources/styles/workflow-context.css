@@ -158,7 +158,7 @@
 }
 
 .workflow-validation-status-pending-review .workflow-validation-status-icon {
-    -fx-background-color: #a87516;
+    -fx-background-color: #FFA500;
 }
 
 .workflow-validation-status-invalid .workflow-validation-status-icon {

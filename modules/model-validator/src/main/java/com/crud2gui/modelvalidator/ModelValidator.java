@@ -1,7 +1,6 @@
 package com.crud2gui.modelvalidator;
 
-import com.crud2gui.model.Analysis;
-import com.crud2gui.model.Confidence;
+import com.crud2gui.model.CollectionOperationCall;
 import com.crud2gui.model.ConstructorInfo;
 import com.crud2gui.model.EnumConstantInfo;
 import com.crud2gui.model.FieldInfo;
@@ -30,17 +29,43 @@ import java.util.regex.Pattern;
 /** Compara un modelo esperado con el modelo extraido de una implementacion Java. */
 public final class ModelValidator {
 
+    // Reconoce OPCIONAL: Tipo.metodo(Parametros) para permitir que falte un metodo esperado.
     private static final Pattern OPTIONAL_METHOD = Pattern.compile(
             "^OPCIONAL:\\s*([\\w.$]+)\\.([\\w$]+)\\((.*)\\)$");
-        private static final Pattern OPTIONAL_FIELD = Pattern.compile(
+    // Reconoce OPCIONAL: Tipo.campo para permitir que falte un atributo esperado.
+    private static final Pattern OPTIONAL_FIELD = Pattern.compile(
             "^OPCIONAL:\\s*([\\w.$]+)\\.([\\w$]+)$");
-        private static final Pattern UNSPECIFIED_FIELD_NAME = Pattern.compile(
+    // Reconoce el marcador de un atributo requerido cuyo nombre concreto no fija el enunciado.
+    private static final Pattern UNSPECIFIED_FIELD_NAME = Pattern.compile(
             "^NOMBRE_ATRIBUTO_NO_ESPECIFICADO:\\s*([\\w.$]+)\\.([\\w$]+)$");
-            private static final Pattern COLLECTION_OPERATIONS = Pattern.compile(
-                "^OPERACIONES_LISTA:\\s*([\\w.$]+)\\.([\\w$]+)\\(([^)]*)\\)$");
-                private static final Set<String> MUTABLE_COLLECTION_TYPES = Set.of(
-                    "List", "Set", "Collection", "ArrayList", "LinkedList", "HashSet", "LinkedHashSet", "TreeSet",
-                    "Vector");
+    // Reconoce operaciones add/remove declaradas para un atributo de coleccion.
+    private static final Pattern COLLECTION_OPERATIONS = Pattern.compile(
+            "^OPERACIONES_LISTA:\\s*([\\w.$]+)\\.([\\w$]+)\\(([^)]*)\\)$");
+    // Estas clasificaciones seleccionan la API de mutacion que se comprueba para cada tipo de coleccion.
+    // Asi se puede verificar que el dominio ofrece las altas y bajas requeridas antes de generar el CRUD.
+    // Tipos a los que se aplica la comprobacion de operaciones directas de alta y baja.
+    private static final Set<String> MUTABLE_COLLECTION_TYPES = Set.of(
+            "List", "Set", "SortedSet", "NavigableSet", "Collection", "ArrayList", "LinkedList", "Vector",
+            "CopyOnWriteArrayList", "HashSet", "LinkedHashSet", "TreeSet", "EnumSet", "CopyOnWriteArraySet",
+            "ConcurrentSkipListSet", "Queue", "Deque", "BlockingQueue", "BlockingDeque", "TransferQueue",
+            "ArrayDeque", "PriorityQueue", "ArrayBlockingQueue", "DelayQueue", "LinkedBlockingQueue",
+            "LinkedBlockingDeque", "LinkedTransferQueue", "PriorityBlockingQueue", "SynchronousQueue",
+            "ConcurrentLinkedQueue", "ConcurrentLinkedDeque", "Map", "SortedMap", "NavigableMap", "HashMap",
+            "LinkedHashMap", "TreeMap", "EnumMap", "Hashtable", "WeakHashMap", "IdentityHashMap",
+            "ConcurrentMap", "ConcurrentNavigableMap", "ConcurrentHashMap", "ConcurrentSkipListMap");
+    // Identifica colas para aceptar sus operaciones de alta add y offer.
+    private static final Set<String> QUEUE_TYPES = Set.of(
+            "Queue", "BlockingQueue", "TransferQueue", "ArrayDeque", "PriorityQueue", "ArrayBlockingQueue",
+            "DelayQueue", "LinkedBlockingQueue", "LinkedTransferQueue", "PriorityBlockingQueue",
+            "SynchronousQueue", "ConcurrentLinkedQueue", "LinkedList");
+    // Identifica deques para aceptar altas en ambos extremos, como addFirst y offerLast.
+    private static final Set<String> DEQUE_TYPES = Set.of(
+            "Deque", "BlockingDeque", "ArrayDeque", "LinkedBlockingDeque",
+            "ConcurrentLinkedDeque", "LinkedList");
+    // Identifica mapas para validar sus parametros clave-valor y sus llamadas put/remove.
+    private static final Set<String> MAP_TYPES = Set.of(
+            "Map", "SortedMap", "NavigableMap", "HashMap", "LinkedHashMap", "TreeMap", "Hashtable",
+            "WeakHashMap", "IdentityHashMap", "ConcurrentMap", "ConcurrentNavigableMap", "ConcurrentHashMap");
 
     /** Evita crear instancias de esta clase de utilidades. */
     private ModelValidator() { }
@@ -360,12 +385,22 @@ public final class ModelValidator {
                 if (expectedSignatures.contains(signature) || isFieldAccessor(actualMethod, actual.fields())
                     || isRequiredCollectionOperationMethod(expected, actualMethod, actualTypes,
                         collectionOperations)) continue;
-            Severity severity = actualMethod.visibility() == Visibility.PUBLIC ? Severity.WARNING : Severity.INFO;
+            Severity severity = Severity.INFO;
                 String visibility = visibilityDescription(actualMethod.visibility());
-            add(findings, severity, "ADDITIONAL_METHOD", expected.name() + "." + signature,
-                    actualMethod.visibility() == Visibility.PUBLIC
-                                ? "Metodo " + visibility + " no descrito por el modelo esperado; revisar si el modelo LLM esta incompleto."
-                                : "Metodo " + visibility + " auxiliar adicional de la implementacion.");
+            String message;
+            if (actualMethod.visibility() == Visibility.PUBLIC) {
+                message = "El código Java implementa un método público que no forma parte del modelo mínimo válido "
+                        + "definido por el enunciado de la práctica.";
+            } else if (actualMethod.visibility() == Visibility.PRIVATE) {
+                message = "El código Java implementa un método privado, probablemente auxiliar, que no forma parte "
+                        + "del modelo mínimo válido definido por el enunciado de la práctica.";
+            } else if (actualMethod.visibility() == Visibility.PROTECTED) {
+                message = "El código Java implementa un método protegido, probablemente auxiliar, que no forma parte "
+                        + "del modelo mínimo válido definido por el enunciado de la práctica.";
+            } else {
+                message = "Metodo " + visibility + " auxiliar adicional de la implementacion.";
+            }
+            add(findings, severity, "ADDITIONAL_METHOD", expected.name() + "." + signature, message);
         }
     }
 
@@ -392,10 +427,12 @@ public final class ModelValidator {
                                                                List<CollectionOperationRequirement> requirements) {
         for (CollectionOperationRequirement requirement : requirements) {
             if (!typeKey(requirement.owner()).equals(typeKey(expectedOwner.name()))) continue;
-            FieldInfo field = expectedOwner.fields().stream()
+            TypeInfo actualOwner = actualTypes.get(typeKey(expectedOwner.name()));
+            if (actualOwner == null) continue;
+            FieldInfo field = actualOwner.fields().stream()
                     .filter(candidate -> candidate.name().equals(requirement.field())).findFirst().orElse(null);
             if (field != null && satisfiesCollectionOperation(method, requirement.operation(),
-                    collectionElement(field.type()), actualTypes)) return true;
+                    field.name(), field.type(), actualTypes)) return true;
         }
         return false;
     }
@@ -749,15 +786,20 @@ public final class ModelValidator {
                     .filter(field -> field.name().equals(requirement.field())).findFirst().orElse(null);
                 if (expectedField == null || actualField == null) continue;
 
-            TypeRef elementType = collectionElement(expectedField.type());
+            TypeRef collectionType = actualField.type();
             boolean present = actualOwner.methods().stream()
                     .anyMatch(method -> satisfiesCollectionOperation(method, requirement.operation(),
-                            elementType, actualTypes));
+                            requirement.field(), collectionType, actualTypes));
             if (!present) {
                 String path = requirement.owner() + "." + requirement.field() + "." + requirement.operation();
                 add(findings, Severity.ERROR, "MISSING_COLLECTION_OPERATION", path,
-                        "Falta un metodo para " + (requirement.operation().equals("add")
-                                ? "anadir" : "eliminar") + " elementos de la lista.");
+                        "El código Java no contiene un método público que "
+                                + (requirement.operation().equals("add")
+                                        ? isMapType(collectionType) ? "inserte una entrada directamente en el mapa. Sin este método, el CRUD no podrá crear nuevas entradas en el mapa."
+                                                : "añada elementos directamente a la colección. Sin este método, el CRUD no podrá crear nuevas entradas en la colección."
+                                        : isMapType(collectionType) ? "elimine una entrada directamente del mapa. sin este método, el CRUD no podrá eliminar entradas del mapa."
+                                                : "elimine elementos directamente de la colección. Sin este método, el CRUD no podrá eliminar elementos de la colección.")
+                                + ".");
             }
         }
     }
@@ -768,28 +810,139 @@ public final class ModelValidator {
      * @return {@code true} si el nombre representa una lista, conjunto u otra coleccion mutable admitida
      */
     private static boolean isMutableCollection(TypeRef type) {
-        return MUTABLE_COLLECTION_TYPES.contains(typeKey(type.name()));
+        return type != null && MUTABLE_COLLECTION_TYPES.contains(typeKey(type.name()));
     }
 
     /**
-        * Comprueba si la firma del metodo cumple una operacion de alta o baja de elementos.
+        * Comprueba si la firma publica de un metodo coincide con la operacion de una coleccion.
      * @param method metodo implementado que se evalua
      * @param operation operacion requerida: {@code add} o {@code remove}
-     * @param elementType tipo de los elementos almacenados
+     * @param collectionType tipo declarado para la coleccion del atributo
      * @param actualTypes tipos implementados, usados para resolver campos identificadores
-     * @return {@code true} si el nombre y el parametro del metodo son compatibles con la operacion
+     * @return {@code true} si la firma es compatible y el cuerpo modifica directamente el atributo
      */
-    private static boolean satisfiesCollectionOperation(MethodInfo method, String operation, TypeRef elementType,
-                                                        Map<String, TypeInfo> actualTypes) {
+    private static boolean satisfiesCollectionOperation(MethodInfo method, String operation, String collectionField,
+                                                        TypeRef collectionType, Map<String, TypeInfo> actualTypes) {
+        if (!isMutableCollection(collectionType) || method.visibility() != Visibility.PUBLIC
+                || method.modifiers().contains(Modifier.STATIC)) {
+            return false;
+        }
+        if (!satisfiesCollectionOperationSignature(method, operation, collectionType, actualTypes)) {
+            return false;
+        }
+        return method.collectionOperations().stream()
+                .anyMatch(call -> call.field().equals(collectionField)
+                        && satisfiesCollectionMutation(call, operation, collectionType));
+    }
+
+    /**
+     * Comprueba que los parámetros del método envoltorio son compatibles con la operación requerida.
+     *
+     * <p>Para colecciones exige un elemento al añadir y un elemento o identificador válido al eliminar.
+     * Para mapas delega la comprobación de clave y valor a {@link #satisfiesMapOperationSignature}.</p>
+     *
+     * @param method método público candidato
+     * @param operation operación requerida: {@code add} o {@code remove}
+     * @param collectionType tipo declarado de la colección
+     * @param actualTypes tipos implementados, usados para resolver identificadores de elementos
+     * @return {@code true} si el número y los tipos de parámetros son compatibles
+     */
+    private static boolean satisfiesCollectionOperationSignature(MethodInfo method, String operation,
+                                                                 TypeRef collectionType,
+                                                                 Map<String, TypeInfo> actualTypes) {
+        if (isMapType(collectionType)) {
+            return satisfiesMapOperationSignature(method, operation, collectionType, actualTypes);
+        }
         if (method.parameters().size() != 1) return false;
-        String methodName = method.name().toLowerCase(java.util.Locale.ROOT);
+        TypeRef elementType = collectionElement(collectionType);
         TypeRef parameterType = method.parameters().get(0).type();
         if (operation.equals("add")) {
-            return startsWithAny(methodName, "add", "anadir", "agregar", "insert")
-                    && typeName(parameterType).equals(typeName(elementType));
+            return typeName(parameterType).equals(typeName(elementType));
         }
-        return startsWithAny(methodName, "remove", "delete", "eliminar", "borrar", "quitar")
-                && acceptsElementOrKey(parameterType, elementType, actualTypes);
+        return operation.equals("remove") && acceptsElementOrKey(parameterType, elementType, actualTypes);
+    }
+
+    /**
+     * Comprueba que una llamada AST registrada modifica la colección con una operación admitida.
+     *
+     * <p>La operación válida depende del tipo de colección; por ejemplo, {@code add} para listas,
+     * {@code offer} para colas o {@code put} para mapas. También comprueba la cantidad de argumentos.</p>
+     *
+     * @param call llamada directa registrada sobre un atributo
+     * @param operation operación requerida: {@code add} o {@code remove}
+     * @param collectionType tipo declarado de la colección
+     * @return {@code true} si el nombre y la aridad de la llamada son compatibles
+     */
+    private static boolean satisfiesCollectionMutation(CollectionOperationCall call, String operation,
+                                                       TypeRef collectionType) {
+        String invokedMethod = call.method().toLowerCase(java.util.Locale.ROOT);
+        if (isMapType(collectionType)) {
+            if (operation.equals("add")) {
+                return startsWithAny(invokedMethod, "put") && call.argumentCount() == 2;
+            }
+            return operation.equals("remove") && invokedMethod.equals("remove")
+                    && (call.argumentCount() == 1 || call.argumentCount() == 2);
+        }
+        if (operation.equals("add")) {
+            if (isDequeType(collectionType)) {
+                return Set.of("add", "addfirst", "addlast", "offer", "offerfirst", "offerlast", "push")
+                        .contains(invokedMethod) && call.argumentCount() == 1;
+            }
+            if (isQueueType(collectionType)) {
+                return Set.of("add", "offer").contains(invokedMethod) && call.argumentCount() == 1;
+            }
+            return invokedMethod.equals("add")
+                    && (call.argumentCount() == 1 || isListType(collectionType) && call.argumentCount() == 2);
+        }
+        return operation.equals("remove")
+                && Set.of("remove", "removeif", "removefirstoccurrence", "removelastoccurrence")
+                        .contains(invokedMethod)
+                && call.argumentCount() == 1;
+    }
+
+    /**
+     * Comprueba la firma del método público que ofrece el alta o la baja de una entrada del mapa.
+     *
+     * <p>El método de alta puede aceptar el valor o la pareja clave-valor; la baja acepta la clave,
+     * el valor o uno de sus identificadores. La llamada directa a {@code put} o {@code remove} se
+     * comprueba por separado.</p>
+     */
+    private static boolean satisfiesMapOperationSignature(MethodInfo method, String operation,
+                                                           TypeRef mapType, Map<String, TypeInfo> actualTypes) {
+        if (mapType.arguments().size() < 2) return false;
+        TypeRef keyType = mapType.arguments().get(0);
+        TypeRef valueType = mapType.arguments().get(1);
+        if (operation.equals("add")) {
+            if (method.parameters().size() == 1) {
+                return typeName(method.parameters().get(0).type()).equals(typeName(valueType));
+            }
+            return method.parameters().size() == 2
+                    && typeName(method.parameters().get(0).type()).equals(typeName(keyType))
+                    && typeName(method.parameters().get(1).type()).equals(typeName(valueType));
+        }
+        if (!operation.equals("remove") || method.parameters().size() != 1) {
+            return false;
+        }
+        TypeRef parameterType = method.parameters().get(0).type();
+        return typeName(parameterType).equals(typeName(keyType))
+                || acceptsElementOrKey(parameterType, valueType, actualTypes);
+    }
+
+    private static boolean isListType(TypeRef type) {
+        return Set.of("List", "ArrayList", "LinkedList", "Vector", "CopyOnWriteArrayList")
+                .contains(typeKey(type.name()));
+    }
+
+    private static boolean isMapType(TypeRef type) {
+        return type != null && MAP_TYPES.contains(typeKey(type.name()));
+    }
+
+    private static boolean isQueueType(TypeRef type) {
+        return type != null && QUEUE_TYPES.contains(typeKey(type.name()));
+    }
+
+    private static boolean isDequeType(TypeRef type) {
+        return type != null && DEQUE_TYPES.contains(typeKey(type.name()));
     }
 
     /**
@@ -840,6 +993,9 @@ public final class ModelValidator {
      * @return tipo de elemento de la coleccion
      */
     private static TypeRef collectionElement(TypeRef collectionType) {
+        if (isMapType(collectionType) && collectionType.arguments().size() > 1) {
+            return collectionType.arguments().get(1);
+        }
         return collectionType.arguments().isEmpty() ? collectionType : collectionType.arguments().get(0);
     }
 

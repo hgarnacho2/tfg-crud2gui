@@ -32,7 +32,14 @@ Al comprobar métodos requeridos, también se consideran los métodos heredados 
 
 Los getters y setters públicos que coinciden en nombre y tipo con un atributo se reconocen como accesores implícitos y no se marcan como métodos adicionales. Un atributo privado esperado sin getter público genera una advertencia `MISSING_GETTER`.
 
-Para cada atributo privado esperado de tipo colección (`List`, `Set`, `Collection` y equivalentes), el validador requiere operaciones públicas de alta y baja. El método de alta debe aceptar un elemento de la colección; el de baja puede aceptar el elemento o un identificador como `id` o `email`. Para colecciones no privadas, `source.warnings` puede indicar operaciones con `OPERACIONES_LISTA: Clase.atributo(add,remove)`. No se valida el estado por defecto.
+Para cada atributo privado esperado de tipo colección, el validador requiere operaciones públicas de alta y baja. Reconoce `List`, `Set` y `Collection`, además de `Queue` y `Deque` (incluidas implementaciones habituales), y `Map` y sus implementaciones habituales. Comprueba que la firma del método público sea compatible y que su propio cuerpo modifique directamente el atributo correspondiente; no exige un nombre concreto para el método envoltorio ni sigue llamadas a métodos auxiliares.
+
+- En `List`, `Set` y `Collection`, el método de alta acepta un elemento y el cuerpo invoca `add` sobre el atributo. En `List` también se admite `add(indice, elemento)`.
+- En `Queue` y `Deque`, el cuerpo puede invocar `add` u `offer`; para `Deque` también `addFirst`, `addLast`, `offerFirst`, `offerLast` o `push`.
+- En `Map<K,V>`, el método de alta puede aceptar `V` o `(K,V)`, y el cuerpo debe invocar `put`/`putIfAbsent` con dos argumentos sobre el atributo.
+- La baja acepta el elemento o uno de sus identificadores para colecciones, y la clave, el valor o uno de sus identificadores para `Map`. El cuerpo debe invocar directamente `remove` (también se admite `removeIf` para colecciones).
+
+La llamada debe referirse al atributo correcto y tener una aridad compatible. No se conserva el cuerpo fuente ni se demuestra que todas las rutas de ejecución muten la colección o que el argumento sea el parámetro recibido; se comprueba la presencia de la llamada directa. Los modelos Java generados con una versión anterior del extractor carecen de esta evidencia y deben regenerarse. Para colecciones no privadas, `source.warnings` puede indicar operaciones con `OPERACIONES_LISTA: Clase.atributo(add,remove)`. No se valida el estado por defecto.
 
 El informe incluye `managerSelection`, separado de `result` y `valid`: compara el `expectedManagerId` del enunciado con la candidata detectada, y muestra alternativas, confianza, ambigüedades, override manual y `requiresConfirmation`. Si el enunciado es ambiguo, el analizador deja `expectedManagerId` en `null` y añade `AMBIGUO: Gestora: ...`; el informe usa `AMBIGUOUS_EXPECTATION` y solicita confirmación. Estas discrepancias no invalidan el contrato estructural; una elección manual se proporciona durante la extracción con `--manager=id`.
 

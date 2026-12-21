@@ -56,6 +56,10 @@ public final class TeacherWorkflowContext implements WorkflowContext {
     private Path confirmedStatementModel;
     /** Último modelo de clases extraído del código Java. */
     private Path codeModel;
+    /** Huella de los ficheros de código Java usados para generar {@link #codeModel}. */
+    private String codeModelSourceHash;
+    /** Huella del JSON generado al extraer esas fuentes. */
+    private String codeModelContentHash;
     /** Último informe JSON de comparación de modelos. */
     private Path validationReport;
     /** Estado del último informe de validación disponible. */
@@ -137,6 +141,8 @@ public final class TeacherWorkflowContext implements WorkflowContext {
         statementModelLocal = null;
         confirmedStatementModel = null;
         codeModel = null;
+        codeModelSourceHash = null;
+        codeModelContentHash = null;
         clearValidationReport();
         selectedStatementText = null;
         selectedJavaModel = null;
@@ -376,6 +382,8 @@ public final class TeacherWorkflowContext implements WorkflowContext {
         if (!Objects.equals(codeSourceFolder, selected)) {
             codeSourceFolder = selected;
             codeModel = null;
+            codeModelSourceHash = null;
+            codeModelContentHash = null;
             selectedJavaModel = null;
             javaModelManual = false;
             clearValidationReport();
@@ -521,12 +529,34 @@ public final class TeacherWorkflowContext implements WorkflowContext {
      * @param path archivo JSON generado
      */
     public void recordCodeModel(Path path) {
+        recordCodeModel(path, null);
+    }
+
+    @Override
+    public void recordCodeModel(Path path, String sourceHash) {
+        recordCodeModel(path, sourceHash, null);
+    }
+
+    @Override
+    public void recordCodeModel(Path path, String sourceHash, String modelHash) {
         codeModel = normalize(path);
+        codeModelSourceHash = sourceHash;
+        codeModelContentHash = modelHash;
         clearValidationReport();
         if (!javaModelManual) {
             selectedJavaModel = codeModel;
         }
         persist();
+    }
+
+    @Override
+    public String getCodeModelSourceHash() {
+        return codeModelSourceHash;
+    }
+
+    @Override
+    public String getGeneratedCodeModelHash() {
+        return codeModelContentHash;
     }
 
     /**
@@ -584,7 +614,47 @@ public final class TeacherWorkflowContext implements WorkflowContext {
 
     @Override
     public ValidationStatus getValidationStatus() {
-        return getValidationReport() == null ? ValidationStatus.NOT_VALIDATED : validationStatus;
+        if (getValidationReport() == null) {
+            return ValidationStatus.NOT_VALIDATED;
+        }
+        if (validationStatus == ValidationStatus.READY_FOR_CRUD && !hasCurrentSourceProvenance()) {
+            return ValidationStatus.PENDING_REVIEW;
+        }
+        return validationStatus;
+    }
+
+    private boolean hasCurrentSourceProvenance() {
+        try {
+            JsonNode report = MAPPER.readTree(validationReport.toFile());
+            JsonNode provenance = report.path("sourceProvenance");
+            if (!"VERIFIED".equals(provenance.path("status").asText())
+                    || codeSourceFolder == null || codeModel == null
+                    || !samePath(provenance.path("sourceFolder").asText(null), codeSourceFolder)
+                    || !samePath(provenance.path("generatedModel").asText(null), codeModel)
+                    || !samePath(provenance.path("actualModel").asText(null), codeModel)
+                    || !samePath(provenance.path("expectedModel").asText(null), getSelectedInferredModel())
+                    || !Objects.equals(codeModelSourceHash,
+                            provenance.path("sourceHashAtExtraction").asText(null))
+                    || !Objects.equals(codeModelContentHash,
+                            provenance.path("modelHashAtExtraction").asText(null))) {
+                return false;
+            }
+            return Objects.equals(provenance.path("sourceHashAtValidation").asText(null),
+                            WorkflowFileHashes.calculate(codeSourceFolder))
+                    && Objects.equals(provenance.path("actualModelHashAtValidation").asText(null),
+                            WorkflowFileHashes.calculate(codeModel))
+                    && Objects.equals(provenance.path("expectedModelHashAtValidation").asText(null),
+                            WorkflowFileHashes.calculate(getSelectedInferredModel()));
+        } catch (IOException | RuntimeException exception) {
+            logger.warn("TEACHER_VALIDATION_PROVENANCE_ERROR | No se pudo verificar el origen del modelo.",
+                    exception);
+            return false;
+        }
+    }
+
+    private static boolean samePath(String stored, Path current) {
+        return stored != null && current != null
+                && Path.of(stored).toAbsolutePath().normalize().equals(current.toAbsolutePath().normalize());
     }
 
     private void clearValidationReport() {
@@ -700,6 +770,8 @@ public final class TeacherWorkflowContext implements WorkflowContext {
             statementModelLocal = modelOrigin.isBoolean() ? modelOrigin.booleanValue() : null;
             confirmedStatementModel = readPath(root, "confirmedStatementModel");
             codeModel = readPath(root, "codeModel");
+            codeModelSourceHash = root.path("codeModelSourceHash").asText(null);
+            codeModelContentHash = root.path("codeModelContentHash").asText(null);
             validationReport = readPath(root, "validationReport");
             validationStatus = readValidationStatus(root);
             selectedStatementText = readPath(root, "selectedStatementText");
@@ -778,6 +850,8 @@ public final class TeacherWorkflowContext implements WorkflowContext {
         }
         writePath(root, "confirmedStatementModel", confirmedStatementModel);
         writePath(root, "codeModel", codeModel);
+        writeString(root, "codeModelSourceHash", codeModelSourceHash);
+        writeString(root, "codeModelContentHash", codeModelContentHash);
         writePath(root, "validationReport", validationReport);
         root.put("validationStatus", validationStatus.name());
         writePath(root, "selectedStatementText", selectedStatementText);

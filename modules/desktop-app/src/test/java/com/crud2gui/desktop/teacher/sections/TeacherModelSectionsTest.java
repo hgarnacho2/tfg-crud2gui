@@ -6,6 +6,7 @@ import com.crud2gui.authenticator.entraid.AuthenticatedUser;
 import com.crud2gui.desktop.teacher.TeacherDashboardView;
 import com.crud2gui.desktop.teacher.TeacherWorkflowContext;
 import com.crud2gui.desktop.workflow.ValidationStatus;
+import com.crud2gui.desktop.workflow.WorkflowFileHashes;
 import com.crud2gui.desktop.teacher.sections.TeacherContextSection;
 import javafx.application.Platform;
 import javafx.css.PseudoClass;
@@ -319,6 +320,80 @@ class TeacherModelSectionsTest {
         }
     }
 
+    @Test
+    void validationReportBindsTheGeneratedModelToUnchangedJavaSources() throws Exception {
+        String oldOutput = System.getProperty("VALIDATION_REPORT_OUTPUT_DIR");
+        Path reportDirectory = directory.resolve("provenance-reports");
+        System.setProperty("VALIDATION_REPORT_OUTPUT_DIR", reportDirectory.toString());
+        try {
+            Path sourceFolder = Files.createDirectory(directory.resolve("provenance-src"));
+            Files.writeString(sourceFolder.resolve("Owner.java"), "package demo; public class Owner {}");
+            String modelJson = """
+                    {
+                      "schemaVersion": "1.0",
+                      "expectedManagerId": "Owner",
+                      "source": { "filesParsed": 1, "warnings": [] },
+                      "types": [{
+                        "id": "demo.Owner", "name": "Owner", "packageName": "demo",
+                        "kind": "CLASS", "visibility": "PUBLIC", "modifiers": [],
+                        "hasMainMethod": false, "fields": [], "constructors": [],
+                        "methods": [], "enumConstants": [], "interfaces": []
+                      }],
+                      "relations": [],
+                      "analysis": {
+                        "managerClass": { "id": "demo.Owner", "score": 1.0,
+                          "confidence": "HIGH", "reasons": ["Clase principal del dominio"] },
+                        "alternatives": [], "entryPoints": [], "manualOverride": false
+                      }
+                    }
+                    """;
+            Path actualModel = Files.writeString(directory.resolve("generated-model.json"), modelJson);
+            Path expectedModel = Files.writeString(directory.resolve("expected-model.json"), modelJson);
+            TeacherWorkflowContext workflow = new TeacherWorkflowContext(directory.resolve("provenance-workflow.json"));
+            workflow.selectCodeFolder(sourceFolder);
+            workflow.recordCodeModel(actualModel, WorkflowFileHashes.calculate(sourceFolder),
+                    WorkflowFileHashes.calculate(actualModel));
+            workflow.recordConfirmedStatementModel(expectedModel);
+
+            CompletableFuture<Void> validationFinished = new CompletableFuture<>();
+            AtomicReference<ModelValidationSection> sectionReference = new AtomicReference<>();
+            onFx(() -> {
+                ModelValidationSection section = new ModelValidationSection(workflow);
+                sectionReference.set(section);
+                attach(section);
+                button(section, "model-validation-step-result").disabledProperty()
+                        .addListener((observable, previous, disabled) -> {
+                            if (!disabled) validationFinished.complete(null);
+                        });
+                button(section, "model-validation-run").fire();
+                return null;
+            });
+            validationFinished.get(20, TimeUnit.SECONDS);
+
+            var report = new ObjectMapper().readTree(workflow.getValidationReport().toFile());
+            assertTrue(report.path("readyForCrud").asBoolean());
+            assertEquals("VERIFIED", report.path("sourceProvenance").path("status").asText());
+            assertEquals(ValidationStatus.READY_FOR_CRUD, workflow.getValidationStatus());
+            onFx(() -> {
+                assertNotNull(sectionReference.get().lookup("#model-validation-source-provenance"));
+                CrudSection crud = new CrudSection(workflow);
+                assertTrue(((Label) crud.lookup("#crud-validation-gate")).getText()
+                        .contains("informe vigente"));
+                return null;
+            });
+
+            Files.writeString(sourceFolder.resolve("Owner.java"),
+                    "package demo; public class Owner { int changed; }");
+            assertEquals(ValidationStatus.PENDING_REVIEW, workflow.getValidationStatus());
+        } finally {
+            if (oldOutput == null) {
+                System.clearProperty("VALIDATION_REPORT_OUTPUT_DIR");
+            } else {
+                System.setProperty("VALIDATION_REPORT_OUTPUT_DIR", oldOutput);
+            }
+        }
+    }
+
         @Test
         void validationResultUsesTheSameStatusIndicatorAsContext() throws Exception {
             var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
@@ -336,6 +411,11 @@ class TeacherModelSectionsTest {
                     assertTrue(badge.getStyleClass().contains("workflow-validation-status"));
                     assertEquals(status.displayName(), ((Label) view.lookup("#model-validation-readiness")).getText());
                     assertEquals(status.symbol(), ((Label) view.lookup("#model-validation-readiness-icon")).getText());
+                    if (status == ValidationStatus.PENDING_REVIEW) {
+                        Label icon = (Label) view.lookup("#model-validation-readiness-icon");
+                        assertEquals(Color.web("#FFA500"),
+                                icon.getBackground().getFills().get(0).getFill());
+                    }
                 }
                 return null;
             });
@@ -374,9 +454,19 @@ class TeacherModelSectionsTest {
                             ".model-validation-relation-attribute-badge")).getText());
                         assertEquals("productos", ((Label) relationships.lookup(".model-validation-detail"))
                             .getText());
-                        assertEquals("Se confirmará al generar el CRUD",
-                            ((Label) relationships.lookup(".model-validation-pending-badge")).getText());
-                    var kinds = relationships.lookup(".model-validation-relation-kinds");
+                        var relationDetails = (VBox) relationships.lookup(".model-validation-relation-details");
+                        assertEquals(6, relationDetails.getSpacing());
+                        var kinds = (VBox) relationships.lookup(".model-validation-relation-kinds");
+                        assertEquals(3, kinds.getChildren().size());
+                        var expectedKindRow = (HBox) kinds.getChildren().get(0);
+                        assertEquals("ENUNCIADO", ((Label) expectedKindRow.lookup(
+                            ".model-validation-relation-origin-enunciado")).getText());
+                        var codeKindRow = (HBox) kinds.getChildren().get(1);
+                        assertEquals("CÓDIGO", ((Label) codeKindRow.lookup(
+                            ".model-validation-relation-origin-code")).getText());
+                        var pendingBadge = (Label) kinds.getChildren().get(2);
+                        assertEquals("Se confirmará al generar el CRUD", pendingBadge.getText());
+                        assertTrue(pendingBadge.getStyleClass().contains("model-validation-severity-warning"));
                     assertEquals("ENUNCIADO", ((Label) kinds.lookup(".model-validation-relation-origin-enunciado"))
                         .getText());
                     assertEquals("Composición", ((Label) kinds.lookup(".model-validation-relation-kind-statement"))
@@ -387,6 +477,74 @@ class TeacherModelSectionsTest {
                         .getText());
                         return null;
                 });
+        }
+
+        @Test
+        void presentsPendingConfirmationsLikeWarningFindings() throws Exception {
+            var report = new ObjectMapper().readTree("""
+                    {
+                        "valid": true,
+                        "readyForCrud": false,
+                        "summary": {"errors": 0, "warnings": 0, "info": 0},
+                        "managerSelection": {},
+                        "relationshipDecisions": [],
+                        "crudConfirmations": [
+                            {
+                                "type": "RELATIONSHIP_KIND",
+                                "stage": "CRUD_GENERATION",
+                                "status": "PENDING_CONFIRMATION",
+                                "from": "Usuario",
+                                "to": "Producto",
+                                "via": "productos",
+                                "expectedKind": "COMPOSITION",
+                                "inferredKind": "ASSOCIATION"
+                            },
+                            {
+                                "type": "MANAGER_SELECTION",
+                                "stage": "BEFORE_CRUD_GENERATION",
+                                "status": "MISMATCH",
+                                "expectedManagerId": "AlmacenLenya",
+                                "selectedManager": {"id": "AlmacenLenyaV2"}
+                            }
+                        ],
+                        "findings": []
+                    }
+                    """);
+
+            onFx(() -> {
+                ModelValidationResultView view = new ModelValidationResultView(report, directory.resolve("report.json"));
+                attach(view);
+                var confirmations = (javafx.scene.control.TitledPane)
+                        view.lookup("#model-validation-confirmations");
+                var relationship = confirmations.lookup("#model-validation-confirmation-0");
+                var relationshipBadge = (Label) relationship.lookup(".model-validation-confirmation-badge");
+                var relationshipTitle = (Label) relationship.lookup("#model-validation-confirmation-0-title");
+                var relationshipContext = (Label) relationship.lookup("#model-validation-confirmation-0-context");
+                var relationshipText = (Label) relationship.lookup("#model-validation-confirmation-0-message");
+                assertEquals("RELACIÓN", relationshipBadge.getText());
+                assertTrue(relationshipBadge.getStyleClass().contains("model-validation-severity"));
+                assertTrue(relationshipBadge.getStyleClass().contains("model-validation-severity-warning"));
+                assertEquals("Usuario → Producto a través del atributo productos", relationshipTitle.getText());
+                assertEquals("RELATIONSHIP_KIND · CRUD_GENERATION", relationshipContext.getText());
+                assertTrue(relationshipText.getText().contains("Usuario"));
+                assertTrue(relationshipText.getText().contains("productos"));
+                assertTrue(relationshipText.getText().contains("Composición"));
+                assertTrue(relationshipText.getText().contains("Asociación"));
+                assertFalse(relationshipText.getText().contains("RELATIONSHIP_KIND"));
+
+                var manager = confirmations.lookup("#model-validation-confirmation-1");
+                assertEquals("WARNING",
+                        ((Label) manager.lookup(".model-validation-confirmation-badge")).getText());
+                assertEquals("Clase gestora: AlmacenLenya → AlmacenLenyaV2",
+                        ((Label) manager.lookup("#model-validation-confirmation-1-title")).getText());
+                assertEquals("MANAGER_SELECTION · BEFORE_CRUD_GENERATION",
+                        ((Label) manager.lookup("#model-validation-confirmation-1-context")).getText());
+                String managerText = ((Label) manager.lookup("#model-validation-confirmation-1-message")).getText();
+                assertTrue(managerText.contains("AlmacenLenya"));
+                assertTrue(managerText.contains("AlmacenLenyaV2"));
+                assertFalse(managerText.contains("MANAGER_SELECTION"));
+                return null;
+            });
         }
 
         @Test
@@ -448,7 +606,7 @@ class TeacherModelSectionsTest {
             attach(section);
             ModelJsonSelection selector = (ModelJsonSelection) section.lookup("#crud-model");
             Button select = button(section, "crud-model-select");
-                assertEquals("JSON validado extraído de los fuentes Java.",
+                assertEquals("JSON validado extraído de los ficheros de código Java.",
                     ((Label) selector.lookup(".panel-subtitle")).getText());
                 assertEquals("Ningún archivo seleccionado.",
                     ((Label) section.lookup("#crud-model-filename")).getText());
@@ -574,9 +732,9 @@ class TeacherModelSectionsTest {
                 ((Label) section.lookup("#teacher-context-stage-statement-refined-model-origin")).getText());
             assertNull(section.lookup("#teacher-context-validation-input-code-origin"));
             assertNull(section.lookup("#teacher-context-validation-input-statement-origin"));
-            assertEquals("Listo para CRUD",
+            assertEquals("Pendiente de revisión",
                 ((Label) section.lookup("#teacher-context-validation-status")).getText());
-                assertEquals("✓", ((Label) section.lookup("#teacher-context-validation-status-icon")).getText());
+                assertEquals("!", ((Label) section.lookup("#teacher-context-validation-status-icon")).getText());
                 VBox validationStage = (VBox) section.lookup("#teacher-context-stage-validation-report");
                 assertSame(validationStage.getChildren().get(0),
                     section.lookup("#teacher-context-validation-status-badge").getParent());
@@ -864,7 +1022,7 @@ class TeacherModelSectionsTest {
             assertEquals(javaModel, source.getSelectedFile());
             assertEquals(inferredModel, inferred.getSelectedFile());
             assertEquals(validationReport, workflow.getValidationReport());
-            assertEquals(ValidationStatus.READY_FOR_CRUD, workflow.getValidationStatus());
+            assertEquals(ValidationStatus.PENDING_REVIEW, workflow.getValidationStatus());
             assertFalse(button(section, "model-validation-run").isDisabled());
                 assertNotNull(section.lookup("#model-validation-result-view"));
                 assertEquals(validationReport.getFileName().toString(),

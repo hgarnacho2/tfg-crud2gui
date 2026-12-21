@@ -202,7 +202,21 @@
             { "type": "null" }
           ]
         },
+        "collectionOperations": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/CollectionOperationCall" }
+        },
         "optional": { "type": "boolean" }
+      }
+    },
+    "CollectionOperationCall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "method", "argumentCount"],
+      "properties": {
+        "field": { "type": "string", "minLength": 1 },
+        "method": { "type": "string", "minLength": 1 },
+        "argumentCount": { "type": "integer", "minimum": 0 }
       }
     },
     "ParameterInfo": {

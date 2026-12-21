@@ -40,6 +40,37 @@ public interface WorkflowContext {
     void recordCodeModel(Path path);
 
     /**
+     * Registra el modelo junto con la huella de los ficheros de código Java usadas para generarlo.
+     *
+     * @param path modelo JSON generado
+     * @param sourceHash huella SHA-256 de los ficheros de código Java en el momento de la extracción
+     */
+    default void recordCodeModel(Path path, String sourceHash) {
+        recordCodeModel(path);
+    }
+
+    /**
+     * Registra el modelo junto con las huellas de los ficheros de código Java y del JSON generado.
+     *
+     * @param path modelo JSON generado
+     * @param sourceHash huella SHA-256 de los ficheros de código Java al extraer
+     * @param modelHash huella SHA-256 del JSON recién generado
+     */
+    default void recordCodeModel(Path path, String sourceHash, String modelHash) {
+        recordCodeModel(path, sourceHash);
+    }
+
+    /** @return huella de los ficheros de  usada al generar el modelo, si se registró */
+    default String getCodeModelSourceHash() {
+        return null;
+    }
+
+    /** @return huella del JSON generado al extraer los ficheros de código Java, si se registró */
+    default String getGeneratedCodeModelHash() {
+        return null;
+    }
+
+    /**
      * Obtiene el último modelo JSON generado desde la carpeta de código.
      *
      * @return modelo generado disponible o, por defecto, el modelo Java seleccionado

@@ -286,8 +286,7 @@ public final class TeacherContextSection extends Section {
     }
 
     private VBox stage(String id, String title, String type, Path file, String emptyMessage, String details) {
-        Label marker = new Label(type);
-        marker.getStyleClass().add("workflow-context-stage-type");
+        Label marker = UiComponents.contextStageTypeBadge("teacher-context-stage-" + id + "-type", type);
         Label heading = new Label(title);
         heading.getStyleClass().add("workflow-context-stage-title");
         HBox header = new HBox(10, marker, heading);

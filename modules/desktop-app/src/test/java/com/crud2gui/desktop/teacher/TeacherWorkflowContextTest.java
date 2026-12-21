@@ -3,6 +3,9 @@ package com.crud2gui.desktop.teacher;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import com.crud2gui.desktop.workflow.ValidationStatus;
+import com.crud2gui.desktop.workflow.WorkflowFileHashes;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -53,7 +56,7 @@ class TeacherWorkflowContextTest {
         assertEquals(generated, restored.getGeneratedStatementModel());
         assertEquals(inferred, restored.getSelectedInferredModel());
         assertEquals(validationReport, restored.getValidationReport());
-        assertEquals(ValidationStatus.READY_FOR_CRUD, restored.getValidationStatus());
+        assertEquals(ValidationStatus.PENDING_REVIEW, restored.getValidationStatus());
         assertEquals(prompt, restored.getSelectedPromptFile());
         assertEquals("fake-provider", restored.getSelectedModelProviderId());
         assertEquals("fake-model", restored.getSelectedModelId());
@@ -165,6 +168,47 @@ class TeacherWorkflowContextTest {
 
         assertNull(context.getValidationReport());
         assertEquals(ValidationStatus.NOT_VALIDATED, context.getValidationStatus());
+    }
+
+    @Test
+    void marksValidationPendingWhenJavaSourcesChangeAfterValidation() throws Exception {
+        Path stateFile = directory.resolve("workflow.json");
+        Path codeFolder = Files.createDirectory(directory.resolve("src"));
+        Path source = Files.writeString(codeFolder.resolve("Example.java"), "class Example {}");
+        Path codeModel = Files.writeString(directory.resolve("code-model.json"), "{}");
+        Path expectedModel = Files.writeString(directory.resolve("expected-model.json"), "{}");
+        Path reportFile = directory.resolve("validation-report.json");
+        String sourceHash = WorkflowFileHashes.calculate(codeFolder);
+        String codeModelHash = WorkflowFileHashes.calculate(codeModel);
+
+        ObjectNode report = new ObjectMapper().createObjectNode();
+        report.put("valid", true);
+        report.put("readyForCrud", true);
+        report.put("actualModel", codeModel.toAbsolutePath().normalize().toString());
+        report.put("expectedModel", expectedModel.toAbsolutePath().normalize().toString());
+        ObjectNode provenance = report.putObject("sourceProvenance");
+        provenance.put("status", "VERIFIED");
+        provenance.put("sourceFolder", codeFolder.toAbsolutePath().normalize().toString());
+        provenance.put("generatedModel", codeModel.toAbsolutePath().normalize().toString());
+        provenance.put("actualModel", codeModel.toAbsolutePath().normalize().toString());
+        provenance.put("expectedModel", expectedModel.toAbsolutePath().normalize().toString());
+        provenance.put("sourceHashAtExtraction", sourceHash);
+        provenance.put("sourceHashAtValidation", sourceHash);
+        provenance.put("modelHashAtExtraction", codeModelHash);
+        provenance.put("actualModelHashAtValidation", codeModelHash);
+        provenance.put("expectedModelHashAtValidation", WorkflowFileHashes.calculate(expectedModel));
+        new ObjectMapper().writeValue(reportFile.toFile(), report);
+
+        TeacherWorkflowContext context = new TeacherWorkflowContext(stateFile);
+        context.selectCodeFolder(codeFolder);
+        context.recordCodeModel(codeModel, sourceHash, codeModelHash);
+        context.selectInferredModel(expectedModel);
+        context.recordValidationReport(reportFile, ValidationStatus.READY_FOR_CRUD);
+        assertEquals(ValidationStatus.READY_FOR_CRUD, context.getValidationStatus());
+
+        Files.writeString(source, "class Example { int changed; }");
+
+        assertEquals(ValidationStatus.PENDING_REVIEW, context.getValidationStatus());
     }
 
     @Test

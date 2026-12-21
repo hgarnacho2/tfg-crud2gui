@@ -23,13 +23,16 @@ class WorkflowFileHashesTest {
         Path packageFolder = Files.createDirectories(sourceFolder.resolve("example"));
         Path source = Files.writeString(packageFolder.resolve("Example.java"), "class Example {}");
         WorkflowFileHashes captured = capture(sourceFolder);
+        String initialHash = WorkflowFileHashes.calculate(sourceFolder);
 
         assertTrue(captured.get(sourceFolder).matches("[0-9a-f]{64}"));
+        assertTrue(initialHash.matches("[0-9a-f]{64}"));
         Files.writeString(sourceFolder.resolve("README.txt"), "not part of the Java source hash");
         assertFalse(changed(captured, sourceFolder));
 
         Files.writeString(source, "class Example { int value; }");
         assertTrue(changed(captured, sourceFolder));
+        assertFalse(initialHash.equals(WorkflowFileHashes.calculate(sourceFolder)));
     }
 
     @Test

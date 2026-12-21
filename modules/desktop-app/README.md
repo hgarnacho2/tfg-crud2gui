@@ -263,6 +263,19 @@ el contenido de cada fuente, por lo que al reanudar el contexto se detectan modi
 archivos añadidos o eliminados y cambios de nombre. Los archivos que no sean Java no forman
 parte de esta huella.
 Los informes de validación disponibles muestran «GENERADO», además de su estado de validación.
+Al extraer un modelo desde código, se guarda la huella SHA-256 de los ficheros de código Java y del 
+JSON generado; la extracción se cancela si los ficheros de código Java cambian mientras se analizan. 
+El informe de validación registra esas huellas junto con las rutas de ambos modelos y sus huellas al 
+validar. Si el modelo no procede de la carpeta registrada, o cualquiera de esas entradas cambia, el
+informe no queda «Listo para CRUD» y la vista muestra el estado de procedencia. Al reanudar el
+contexto se vuelven a comprobar las huellas antes de permitir usar el modelo en el flujo CRUD.
+Los informes anteriores a esta comprobación, o los modelos seleccionados manualmente sin
+procedencia registrada, quedan pendientes de revisión.
+
+Esta comprobación asegura la identidad de las entradas estructurales; no compila ni ejecuta el
+código Java. Además, el flujo CRUD actual solo verifica y selecciona el modelo validado: el
+generador futuro deberá repetir la comprobación de vigencia inmediatamente antes de generar
+archivos.
 
 También se recuerdan el proveedor LLM y el modelo seleccionados. Al retomar, se consulta de
 nuevo el catálogo del proveedor y solo se restaura el modelo si sigue disponible; si no,

@@ -161,6 +161,10 @@
     -fx-spacing: 6px;
 }
 
+.model-validation-relation-details {
+    -fx-spacing: 6px;
+}
+
 .model-validation-relation-attribute-badge {
     -fx-padding: 3px 6px;
     -fx-background-color: #e7f1f5;
@@ -171,8 +175,7 @@
 }
 
 .model-validation-relation-kinds {
-    -fx-hgap: 12px;
-    -fx-vgap: 6px;
+    -fx-spacing: 6px;
 }
 
 .model-validation-relation-kind-group {

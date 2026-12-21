@@ -174,7 +174,7 @@ Busca primero en las variables de entorno del sistema, después en propiedades J
 predeterminado. Ambos valores de entorno y de Java se ignoran si son nulos o están en blanco.
 Los ficheros se combinan leyendo primero <code>.env.public</code> y después
 <code>.env.private</code>; por eso, si una clave aparece en ambos, prevalece la privada.
-Los valores encontrados en las fuentes se devuelven sin espacios exteriores; el valor
+Los valores encontrados en los ficheros .env se devuelven sin espacios exteriores; el valor
 predeterminado se devuelve tal como se proporciona. Si la clave privada repetida está en
 blanco, se considera ausente y se usa el valor predeterminado, no el público.</div>
 <dl class="notes">

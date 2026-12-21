@@ -484,12 +484,11 @@ CRUD2GUI está organizado como un proyecto Maven multi-módulo que separa respon
 - **Funcionalidad:** Gestiona la autenticación con Microsoft Entra ID mediante MSAL4J.
 - **Dependencias:** `common`.
 - **Responsabilidad:** 
-  - Comunicación con Entra ID.
-  - Obtención y gestión de tokens de acceso.
-  - Transformación de identidad de Entra ID en objetos de dominio (`AuthenticatedUser`).
-  - No depende de JavaFX; comunicación con la GUI mediante callbacks/acciones.
-- **Entrada:** Solicitudes de inicio/cierre de sesión, URLs de autorización a presentar.
-- **Salida:** Objeto `AuthenticatedUser` con identidad y roles, tokens de acceso.
+  - Coordinar con MSAL4J el inicio de sesión interactivo con Microsoft Entra ID.
+  - Transformar los claims del ID token devuelto por MSAL en el objeto `AuthenticatedUser`.
+  - Mantener la integración independiente de JavaFX mediante una acción que presenta la URL de autorización.
+- **Entrada:** Solicitudes de autenticación y acción de la interfaz para presentar la autorización.
+- **Salida:** Objeto `AuthenticatedUser` con identidad y roles; los tokens no se exponen a la interfaz.
 
 **3. `model` — Definición del modelo de datos**
 - **Funcionalidad:** Define las clases del modelo de dominio (`Statement`, `Transaction`, etc.).
@@ -1006,7 +1005,7 @@ Cuando se consulta una variable (por ejemplo, `DotEnv.getStringVar("GEMINI_API_K
    DotEnv.getStringVar("AZURE_REDIRECT_URI", "http://localhost:8080/callback")
    ```
 
-Aunque la prioridad efectiva de `.env.private` es mayor, `DotEnv` carga primero `.env.public` y luego `.env.private`; por eso las claves privadas sobrescriben las públicas repetidas. Las variables del sistema y las propiedades Java nulas, vacías o compuestas solo por espacios se omiten. Si el valor resultante de los ficheros está vacío, se utiliza el valor predeterminado. Por tanto, una clave vacía en `.env.private` que también exista en `.env.public` sobrescribe ese valor público y hace que se aplique el predeterminado; no se recupera el valor público. Los valores encontrados en las fuentes se devuelven sin espacios exteriores; el valor predeterminado se devuelve tal como se proporciona.
+Aunque la prioridad efectiva de `.env.private` es mayor, `DotEnv` carga primero `.env.public` y luego `.env.private`; por eso las claves privadas sobrescriben las públicas repetidas. Las variables del sistema y las propiedades Java nulas, vacías o compuestas solo por espacios se omiten. Si el valor resultante de los ficheros está vacío, se utiliza el valor predeterminado. Por tanto, una clave vacía en `.env.private` que también exista en `.env.public` sobrescribe ese valor público y hace que se aplique el predeterminado; no se recupera el valor público. Los valores encontrados en los ficheros .env se devuelven sin espacios exteriores; el valor predeterminado se devuelve tal como se proporciona.
 
 Para `getBooleanVar`, se aplica la misma precedencia. Si ninguna fuente aporta un valor no vacío, se devuelve el predeterminado; si lo hay, únicamente `true` (sin distinguir mayúsculas) se interpreta como verdadero y cualquier otro valor no vacío como falso.
 
@@ -2428,6 +2427,10 @@ Presenta el formulario de acceso con controles de estado progresivo:
 - **Autenticación exitosa (sin rol):** Restaura formulario, advierte que la cuenta no tiene rol Alumno ni Docente.
 - **Navegador embebido:** Reemplaza formulario por `WebView` que carga la URL de autorización de Entra ID.
 
+![Vista JavaFX de acceso a CRUD2GUI con el mensaje mostrado tras un intento de inicio de sesión fallido.](img/inicio-sesion-javafx-error.png)
+
+*Figura 8.2. Pantalla de acceso a CRUD2GUI en JavaFX tras un fallo de autenticación.*
+
 La vista no conoce detalles de MSAL ni la configuración de Entra ID; delega toda la lógica de autenticación en `LoginController`.
 
 **`LoginController`:**
@@ -2438,6 +2441,95 @@ Intermedia entre la vista, el autenticador MSAL y la navegación:
 - Captura el resultado de autenticación (`AuthenticatedUser` o excepción).
 - Llama a `showAuthenticatedArea()` si la autenticación es exitosa.
 - Invoca `showFailure()` en la vista si falla.
+
+#### Conceptos de autenticación y autorización
+
+**OAuth 2.0**
+
+OAuth 2.0 es un estándar de autorización delegada (RFC 6749) que permite a una aplicación obtener acceso limitado a un recurso protegido en nombre de un usuario, sin recibir sus credenciales. Define cuatro roles: el propietario del recurso (normalmente, el usuario), el cliente que solicita el acceso (CRUD2GUI), el servidor de autorización que autentica al usuario y emite tokens (Microsoft Entra ID) y el servidor de recursos que expone la API protegida. El cliente presenta a esa API un *access token*, limitado a la audiencia y los permisos solicitados mediante *scopes*. OAuth 2.0 describe la autorización, pero por sí solo no define cómo obtiene el cliente información normalizada sobre la identidad del usuario.
+
+Los scopes predeterminados de CRUD2GUI son `openid profile email`. En la implementación actual, el módulo utiliza el ID token para construir la identidad y no consume el *access token* para invocar una API protegida.
+
+**OpenID Connect**
+
+OpenID Connect (OIDC) añade una capa de identidad sobre OAuth 2.0. El cliente solicita autenticación incluyendo el scope `openid` y recibe un *ID token* en formato JWT firmado por el proveedor de identidad, con *claims* sobre la autenticación y el usuario, como su identificador o nombre. Si se han asignado roles de aplicación, Entra ID puede incluirlos en el claim `roles`. CRUD2GUI lee esos roles para seleccionar el panel de Docente o Alumno; si no hay ninguno de los dos, muestra un aviso y no abre esos paneles.
+
+**PKCE**
+
+PKCE (*Proof Key for Code Exchange*, RFC 7636) refuerza el flujo de código de autorización, especialmente en clientes públicos —como las aplicaciones de escritorio— que no pueden proteger un secreto de cliente. En lugar de confiar en un secreto compartido estático, vincula cada código de autorización a una prueba temporal generada para ese inicio de sesión:
+
+1. MSAL4J genera un valor aleatorio llamado *code verifier*.
+2. Calcula a partir de él un *code challenge* (mediante SHA-256) y lo incluye en la solicitud de autorización.
+3. Entra ID devuelve el código de autorización a la URI de loopback registrada. El *code verifier* no se incluye en esa redirección del navegador.
+4. Para canjear el código, MSAL4J envía el *code verifier* al endpoint de tokens. Entra ID comprueba que corresponde al *code challenge* inicial y, si coincide, completa el canje.
+
+Así, interceptar únicamente el código no basta para completar el canje: también sería necesario conocer el *code verifier*.
+
+| Estándar | Pregunta que responde | Elemento principal |
+| --- | --- | --- |
+| OAuth 2.0 | ¿A qué recurso y con qué permisos puede acceder el cliente? | *Access token* y *scopes* |
+| OpenID Connect | ¿Quién se ha autenticado? | *ID token* |
+| PKCE | ¿Cómo se vincula el canje del código con la solicitud inicial? | *Code verifier* y *code challenge* |
+
+#### Flujo de autenticación paso a paso
+
+La autenticación utiliza MSAL4J como cliente público y el flujo OAuth 2.0 Authorization Code con PKCE, junto con OpenID Connect para obtener la identidad.
+
+```mermaid
+sequenceDiagram
+    actor Usuario
+    participant App as "CRUD2GUI (JavaFX)"
+    participant Auth as "EntraIdAuthenticator / MSAL4J"
+    participant Entra as "Microsoft Entra ID"
+
+    App->>Auth: Lee la configuración y crea el autenticador al arrancar
+    Usuario->>App: Pulsa Iniciar sesión con Microsoft
+    App->>Auth: Inicia authenticate de forma asíncrona
+    Auth-->>App: Proporciona la URL de autorización mediante browserAction
+    App->>Entra: Presenta el acceso en WebView o navegador del sistema
+    Usuario->>Entra: Introduce sus credenciales en Microsoft
+    Note over Usuario,Entra: Las credenciales no pasan por CRUD2GUI
+    Entra-->>Auth: Redirige a localhost con el código de autorización
+    Auth->>Entra: Intercambia el código conforme al flujo PKCE
+    Entra-->>Auth: Devuelve el resultado con el ID token
+
+    alt Autenticación correcta
+        Auth->>Auth: Extrae los claims y crea AuthenticatedUser
+        Auth-->>App: Completa el future con identidad y roles, no con el token
+        App->>App: Platform.runLater procesa el resultado en el hilo JavaFX
+        alt Tiene rol docente, con prioridad si posee ambos roles
+            App->>App: Abre el panel docente
+        else Tiene rol alumno
+            App->>App: Abre el panel de alumno
+        else No tiene un rol admitido
+            App->>App: Muestra un aviso y no abre un panel
+        end
+    else Se produce un error
+        Auth-->>App: Completa el future con el error
+        App->>App: Restaura el formulario y muestra el fallo
+    end
+```
+
+*Figura 8.1. Secuencia de autenticación interactiva en CRUD2GUI.*
+
+El proceso se desarrolla en las siguientes etapas:
+
+1. **Preparación de la aplicación.** Al iniciar CRUD2GUI, `Crud2GuiDesktopApp` lee y valida la configuración (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, URI de retorno y scopes) y crea `EntraIdAuthenticator`. El cliente se configura como público: no se almacena un secreto de cliente.
+2. **Inicio solicitado por el usuario.** Al pulsar «Iniciar sesión con Microsoft», `LoginController` muestra el estado de espera y llama a `authenticate()` sin bloquear el hilo de JavaFX.
+3. **Creación de la solicitud.** `EntraIdAuthenticator` configura la petición interactiva de MSAL4J con el tenant, los scopes y el callback HTTP de loopback. MSAL4J prepara el flujo de autorización con PKCE y solicita que se presente la URL de acceso.
+4. **Presentación del acceso.** La acción proporcionada por la aplicación carga esa URL en el `WebView` integrado (modo predeterminado) o la abre en el navegador del sistema (`AZURE_AUTH_BROWSER=system`). El usuario introduce sus credenciales en la página de Microsoft; CRUD2GUI no las recibe.
+5. **Retorno a la aplicación.** Tras autenticar al usuario, Entra ID redirige el navegador a la URI de loopback con el código de autorización. MSAL4J atiende ese callback local y completa el intercambio del código conforme al flujo PKCE.
+6. **Obtención de la identidad.** Cuando MSAL4J completa la operación, `EntraIdAuthenticator` entrega el ID token a `IdTokenClaims`, que extrae identificador, nombre de usuario, nombre visible, tenant y roles para construir un `AuthenticatedUser`. El módulo no entrega el token a la interfaz.
+7. **Actualización de la interfaz y selección del perfil.** El resultado asíncrono vuelve al hilo de JavaFX. `Crud2GuiDesktopApp` abre el panel docente si está asignado ese rol; en caso contrario, abre el panel de alumno si corresponde. Si la identidad no tiene ninguno, se muestra un aviso y no se abre un panel de esos perfiles.
+8. **Tratamiento de errores.** Si falla el inicio de sesión, el callback o la lectura de la identidad, el controlador restaura el formulario y muestra el estado de error. El callback tiene un tiempo máximo de espera de 180 segundos.
+
+La aplicación confía en el resultado de autenticación de MSAL4J; `IdTokenClaims` decodifica los claims para mapearlos, pero no verifica por sí misma la firma del JWT. Por ello, esa clase no debe emplearse para validar tokens arbitrarios. Los scopes predeterminados son `openid profile email`.
+
+#### Aplicación pública y papel de MSAL4J en CRUD2GUI
+
+CRUD2GUI se configura como cliente público y no almacena un secreto de cliente. MSAL4J (*Microsoft Authentication Library for Java*), la biblioteca de Microsoft para integrar la autenticación en aplicaciones Java, coordina la solicitud interactiva, el callback de loopback y el canje del código. La aplicación anfitriona decide cómo presentar la URL: por defecto en el `WebView` de JavaFX o, si se configura, en el navegador del sistema. Tras completar el flujo, CRUD2GUI utiliza el ID token para crear `AuthenticatedUser`; no expone los tokens a la interfaz.
+
+La dependencia utilizada es `com.microsoft.azure:msal4j`, declarada en el `pom.xml` del módulo `authenticator`. MSAL4J mantiene su caché de cuentas y tokens en memoria en esta configuración, sin persistirla al cerrar la aplicación. Aunque la biblioteca permite solicitar tokens desde la caché, este flujo concreto realiza una autenticación interactiva con `Prompt.LOGIN`; no implementa una renovación silenciosa.
 
 ### 8.5. Paneles de usuario: `StudentDashboardView` y `TeacherDashboardView`
 
@@ -2581,7 +2673,7 @@ Estos métodos encapsulan estilos, layouting y propiedades recomendadas, simplif
 
 ### 8.8. Integración de WebView para autenticación embebida
 
-Cuando el modo de autenticación es `WEBVIEW`, `LoginView` carga una `WebView` que redirige al usuario a la página de login de Microsoft Entra ID:
+Cuando el modo de autenticación es `WEBVIEW` (valor predeterminado), `LoginView` carga en un componente `WebView` la URL de autorización generada por MSAL4J. También puede configurarse el modo `SYSTEM`, que abre esa URL en el navegador predeterminado del sistema:
 
 ```java
 public void showEmbeddedBrowser(URL authorizationUrl) {
@@ -2600,7 +2692,8 @@ public void showEmbeddedBrowser(URL authorizationUrl) {
 
 - La actualización de WebView se programa en el hilo de JavaFX usando `Platform.runLater()` para garantizar thread-safety.
 - WebView desactiva menú contextual (clic derecho) para mejorar la experiencia.
-- El motor de WebView se comunica con un servidor local que captura el URI de retorno y completa la autenticación.
+- El retorno a la URI HTTP de loopback lo atiende MSAL4J; la `WebView` solo presenta la página de Microsoft y navega por la redirección. No es un servidor implementado por la vista.
+- En modo `SYSTEM`, la aplicación delega la apertura de la URL al navegador del sistema. El resultado de la autenticación sigue llegando a MSAL4J mediante el callback de loopback.
 
 ### 8.9. Mecanismo de cierre de sesión y navegación de retorno
 

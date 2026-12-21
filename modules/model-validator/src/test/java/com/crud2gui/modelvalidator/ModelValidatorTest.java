@@ -3,6 +3,7 @@ package com.crud2gui.modelvalidator;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.crud2gui.model.Analysis;
+import com.crud2gui.model.CollectionOperationCall;
 import com.crud2gui.model.Confidence;
 import com.crud2gui.model.ConstructorInfo;
 import com.crud2gui.model.FieldInfo;
@@ -51,8 +52,10 @@ class ModelValidatorTest {
                 type("demo.Owner", "demo", TypeKind.CLASS, List.of(
                         field("projects", listOf("demo.Project"), Visibility.PRIVATE)),
                         List.of(constructor(Visibility.PUBLIC, "String")),
-                        List.of(method("addProject", "void", Visibility.PUBLIC, "demo.Project"),
-                                method("removeProject", "boolean", Visibility.PUBLIC, "demo.Project"),
+                        List.of(collectionOperationMethod("addProject", "void", Visibility.PUBLIC,
+                                        "projects", "add", 1, "demo.Project"),
+                                collectionOperationMethod("removeProject", "boolean", Visibility.PUBLIC,
+                                        "projects", "remove", 1, "demo.Project"),
                                 method("getProjects", "List", Visibility.PUBLIC)), false),
                 type("demo.Project", "demo", TypeKind.CLASS, List.of(), List.of(), List.of(), false),
                 type("demo.Launcher", "demo", TypeKind.CLASS, List.of(), List.of(), List.of(), true)),
@@ -419,21 +422,30 @@ class ModelValidatorTest {
     }
 
     @Test
-    void additionalMethodMessagesIncludeVisibility() {
+    void additionalMethodsAreInformationalAndExplainTheirVisibility() {
         ProjectModel expected = model(List.of(type("Account", "", TypeKind.CLASS,
                 List.of(), List.of(), List.of(), false)), List.of(), List.of(), null);
         ProjectModel actual = model(List.of(type("Account", "", TypeKind.CLASS,
                 List.of(), List.of(), List.of(
                         method("publicHelper", "void", Visibility.PUBLIC),
-                        method("privateHelper", "void", Visibility.PRIVATE)), false)),
+                        method("privateHelper", "void", Visibility.PRIVATE),
+                        method("protectedHelper", "void", Visibility.PROTECTED)), false)),
                 List.of(), List.of(), null);
 
         ModelValidator.Result result = ModelValidator.validate(expected, actual);
 
-        assertTrue(result.findings().stream().anyMatch(f -> f.path().equals("Account.publicHelper()")
-                && f.message().contains("publico")));
-        assertTrue(result.findings().stream().anyMatch(f -> f.path().equals("Account.privateHelper()")
-                && f.message().contains("privado")));
+        assertTrue(result.findings().stream().anyMatch(f -> f.severity() == ModelValidator.Severity.INFO
+                && f.path().equals("Account.publicHelper()")
+                && f.message().equals("El código Java implementa un método público que no forma parte del "
+                        + "modelo mínimo válido definido por el enunciado de la práctica.")));
+        assertTrue(result.findings().stream().anyMatch(f -> f.severity() == ModelValidator.Severity.INFO
+                && f.path().equals("Account.privateHelper()")
+                && f.message().equals("El código Java implementa un método privado, probablemente auxiliar, "
+                        + "que no forma parte del modelo mínimo válido definido por el enunciado de la práctica.")));
+        assertTrue(result.findings().stream().anyMatch(f -> f.severity() == ModelValidator.Severity.INFO
+                && f.path().equals("Account.protectedHelper()")
+                && f.message().equals("El código Java implementa un método protegido, probablemente auxiliar, "
+                        + "que no forma parte del modelo mínimo válido definido por el enunciado de la práctica.")));
     }
 
     @Test
@@ -516,11 +528,15 @@ class ModelValidatorTest {
     @Test
     void acceptsAddAndRemoveMethodsForDeclaredCollectionOperations() {
         ProjectModel expected = collectionOperationsModel(List.of(
-                method("addProducto", "void", Visibility.PUBLIC, "demo.Producto"),
-                method("removeProducto", "boolean", Visibility.PUBLIC, "int")));
+                collectionOperationMethod("addProducto", "void", Visibility.PUBLIC,
+                        "productos", "add", 1, "demo.Producto"),
+                collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
+                        "productos", "remove", 1, "int")));
         ProjectModel actual = collectionOperationsModel(List.of(
-                method("addProducto", "void", Visibility.PUBLIC, "demo.Producto"),
-                method("removeProducto", "boolean", Visibility.PUBLIC, "int")));
+                collectionOperationMethod("addProducto", "void", Visibility.PUBLIC,
+                        "productos", "add", 1, "demo.Producto"),
+                collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
+                        "productos", "remove", 1, "int")));
 
         ModelValidator.Result result = ModelValidator.validate(expected, actual);
 
@@ -531,12 +547,31 @@ class ModelValidatorTest {
     }
 
     @Test
+    void acceptsCollectionOperationsRegardlessOfWrapperMethodName() {
+        List<MethodInfo> methods = List.of(
+                collectionOperationMethod("procesarAltaProducto", "void", Visibility.PUBLIC,
+                        "productos", "add", 1, "demo.Producto"),
+                collectionOperationMethod("procesarBajaProducto", "boolean", Visibility.PUBLIC,
+                        "productos", "remove", 1, "int"));
+        ProjectModel expected = collectionOperationsModel(methods);
+        ProjectModel actual = collectionOperationsModel(methods);
+
+        ModelValidator.Result result = ModelValidator.validate(expected, actual);
+
+        assertTrue(result.isValid());
+        assertFalse(result.findings().stream().anyMatch(f -> f.code().equals("MISSING_COLLECTION_OPERATION")));
+    }
+
+    @Test
     void rejectsMissingMethodForDeclaredCollectionOperation() {
         ProjectModel expected = collectionOperationsModel(List.of(
-                method("addProducto", "void", Visibility.PUBLIC, "demo.Producto"),
-                method("removeProducto", "boolean", Visibility.PUBLIC, "int")));
+                collectionOperationMethod("addProducto", "void", Visibility.PUBLIC,
+                        "productos", "add", 1, "demo.Producto"),
+                collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
+                        "productos", "remove", 1, "int")));
         ProjectModel actual = collectionOperationsModel(List.of(
-                method("addProducto", "void", Visibility.PUBLIC, "demo.Producto")));
+                collectionOperationMethod("addProducto", "void", Visibility.PUBLIC,
+                        "productos", "add", 1, "demo.Producto")));
 
         ModelValidator.Result result = ModelValidator.validate(expected, actual);
 
@@ -545,52 +580,216 @@ class ModelValidatorTest {
                 && f.path().equals("Usuario.productos.remove")));
     }
 
-        @Test
-        void infersOperationsForPrivateCollectionWithoutWarningMarker() {
-                List<MethodInfo> operations = List.of(
-                                method("addProducto", "void", Visibility.PUBLIC, "demo.Producto"),
-                                method("removeProducto", "boolean", Visibility.PUBLIC, "int"));
-                ProjectModel expected = collectionOperationsModel(operations, false);
-                ProjectModel actual = collectionOperationsModel(operations, false);
+    @Test
+    void rejectsMatchingSignatureWithoutDirectCollectionMutation() {
+        ProjectModel expected = collectionOperationsModel(List.of());
+        ProjectModel actual = collectionOperationsModel(List.of(
+                method("addProducto", "void", Visibility.PUBLIC, "demo.Producto"),
+                collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
+                        "productos", "remove", 1, "int")));
 
-                ModelValidator.Result result = ModelValidator.validate(expected, actual);
+        ModelValidator.Result result = ModelValidator.validate(expected, actual);
 
-                assertTrue(result.isValid());
-                assertFalse(result.findings().stream().anyMatch(f -> f.code().equals("MISSING_COLLECTION_OPERATION")));
-        }
+        assertFalse(result.isValid());
+        assertTrue(result.findings().stream().anyMatch(f -> f.code().equals("MISSING_COLLECTION_OPERATION")
+                && f.path().equals("Usuario.productos.add")));
+    }
 
-        @Test
-                void createsTraceableDefaultValidationReportName() {
-                        Path reportFile = ModelComparisonMain.defaultReportPath(Path.of("enunciado_practica_23.json"));
+    @Test
+    void rejectsMutationOnDifferentCollectionField() {
+        ProjectModel expected = collectionOperationsModel(List.of());
+        ProjectModel actual = collectionOperationsModel(List.of(
+                collectionOperationMethod("addProducto", "void", Visibility.PUBLIC,
+                        "otraLista", "add", 1, "demo.Producto"),
+                collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
+                        "productos", "remove", 1, "int")));
 
-                        assertTrue(reportFile.getParent().equals(Path.of("output")));
-                        assertTrue(reportFile.getFileName().toString()
-                                .matches("validation_enunciado_practica_23_\\d{8}_\\d{6}(?:_\\d+)?\\.json"));
-                }
+        ModelValidator.Result result = ModelValidator.validate(expected, actual);
 
-                @Test
-                void writesValidationReportWithSummaryAndFindings() throws Exception {
-                ModelValidator.Result result = new ModelValidator.Result(List.of(
-                                new ModelValidator.Finding(ModelValidator.Severity.ERROR, "MISSING_TYPE", "Account",
-                                                "No se encontro el tipo requerido en la implementacion."),
-                                new ModelValidator.Finding(ModelValidator.Severity.WARNING, "RELATION_KIND_UNCERTAIN",
-                                                "Account -> Order", "La propiedad no se puede confirmar.")));
-                Path reportFile = tempDir.resolve("output/validation_report_test.json");
+        assertFalse(result.isValid());
+        assertTrue(result.findings().stream().anyMatch(f -> f.code().equals("MISSING_COLLECTION_OPERATION")
+                && f.path().equals("Usuario.productos.add")));
+    }
 
-                ModelComparisonMain.writeReport(reportFile, Path.of("expected.json"), Path.of("actual.json"), result);
+    @Test
+    void rejectsCollectionMutationWithWrongArgumentCount() {
+        ProjectModel expected = collectionOperationsModel(List.of());
+        ProjectModel actual = collectionOperationsModel(List.of(
+                collectionOperationMethod("addProducto", "void", Visibility.PUBLIC,
+                        "productos", "add", 0, "demo.Producto"),
+                collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
+                        "productos", "remove", 1, "int")));
 
-                JsonNode report = new ObjectMapper().readTree(reportFile.toFile());
-                assertFalse(report.get("valid").asBoolean());
-                assertFalse(report.has("result"));
-                assertTrue(report.get("summary").get("errors").asInt() == 1);
-                assertTrue(report.get("summary").get("warnings").asInt() == 1);
-                assertTrue(report.get("findings").isArray());
-                assertTrue(report.get("relationshipDecisions").isArray());
-                assertTrue(report.get("validationOptions").get("attributes").asBoolean());
-                assertFalse(report.get("readyForCrud").asBoolean());
-                assertTrue(report.get("findings").get(0).get("code").asText().equals("MISSING_TYPE"));
-                assertFalse(report.get("managerSelection").has("matchesExpected"));
-        }
+        ModelValidator.Result result = ModelValidator.validate(expected, actual);
+
+        assertFalse(result.isValid());
+        assertTrue(result.findings().stream().anyMatch(f -> f.code().equals("MISSING_COLLECTION_OPERATION")
+                && f.path().equals("Usuario.productos.add")));
+    }
+
+    @Test
+    void acceptsQueueOfferOperation() {
+        TypeRef queueType = collectionOf("Queue", "demo.Producto");
+        ProjectModel expected = collectionOperationsModel(queueType, List.of());
+        ProjectModel actual = collectionOperationsModel(queueType, List.of(
+                collectionOperationMethod("offerProducto", "boolean", Visibility.PUBLIC,
+                        "productos", "offer", 1, "demo.Producto"),
+                collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
+                        "productos", "remove", 1, "int")));
+
+        ModelValidator.Result result = ModelValidator.validate(expected, actual);
+
+        assertTrue(result.isValid());
+        assertFalse(result.findings().stream().anyMatch(f -> f.code().equals("MISSING_COLLECTION_OPERATION")));
+    }
+
+    @Test
+    void acceptsDequePushOperation() {
+        TypeRef dequeType = collectionOf("Deque", "demo.Producto");
+        ProjectModel expected = collectionOperationsModel(dequeType, List.of());
+        ProjectModel actual = collectionOperationsModel(dequeType, List.of(
+                collectionOperationMethod("pushProducto", "void", Visibility.PUBLIC,
+                        "productos", "push", 1, "demo.Producto"),
+                collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
+                        "productos", "remove", 1, "int")));
+
+        ModelValidator.Result result = ModelValidator.validate(expected, actual);
+
+        assertTrue(result.isValid());
+        assertFalse(result.findings().stream().anyMatch(f -> f.code().equals("MISSING_COLLECTION_OPERATION")));
+    }
+
+    @Test
+    void acceptsSetAddOperation() {
+        TypeRef setType = collectionOf("Set", "demo.Producto");
+        ProjectModel expected = collectionOperationsModel(setType, List.of());
+        ProjectModel actual = collectionOperationsModel(setType, List.of(
+                collectionOperationMethod("addProducto", "boolean", Visibility.PUBLIC,
+                        "productos", "add", 1, "demo.Producto"),
+                collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
+                        "productos", "remove", 1, "int")));
+
+        ModelValidator.Result result = ModelValidator.validate(expected, actual);
+
+        assertTrue(result.isValid());
+        assertFalse(result.findings().stream().anyMatch(f -> f.code().equals("MISSING_COLLECTION_OPERATION")));
+    }
+
+    @Test
+    void acceptsMapPutFromEntityAndRemovalByKey() {
+        TypeRef mapType = mapOf("Integer", "demo.Producto");
+        ProjectModel expected = collectionOperationsModel(mapType, List.of());
+        ProjectModel actual = collectionOperationsModel(mapType, List.of(
+                collectionOperationMethod("addProducto", "void", Visibility.PUBLIC,
+                        "productos", "put", 2, "demo.Producto"),
+                collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
+                        "productos", "remove", 1, "Integer")));
+
+        ModelValidator.Result result = ModelValidator.validate(expected, actual);
+
+        assertTrue(result.isValid());
+        assertFalse(result.findings().stream().anyMatch(f -> f.code().equals("MISSING_COLLECTION_OPERATION")));
+    }
+
+    @Test
+    void rejectsMapAddWithoutDirectPutMutation() {
+        TypeRef mapType = mapOf("Integer", "demo.Producto");
+        ProjectModel expected = collectionOperationsModel(mapType, List.of());
+        ProjectModel actual = collectionOperationsModel(mapType, List.of(
+                collectionOperationMethod("addProducto", "void", Visibility.PUBLIC,
+                        "productos", "add", 1, "demo.Producto"),
+                collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
+                        "productos", "remove", 1, "Integer")));
+
+        ModelValidator.Result result = ModelValidator.validate(expected, actual);
+
+        assertFalse(result.isValid());
+        assertTrue(result.findings().stream().anyMatch(f -> f.code().equals("MISSING_COLLECTION_OPERATION")
+                && f.path().equals("Usuario.productos.add")));
+    }
+
+    @Test
+    void rejectsMapPutWithMismatchedKeyType() {
+        TypeRef mapType = mapOf("Integer", "demo.Producto");
+        ProjectModel expected = collectionOperationsModel(mapType, List.of());
+        ProjectModel actual = collectionOperationsModel(mapType, List.of(
+                collectionOperationMethod("putProducto", "void", Visibility.PUBLIC,
+                        "productos", "put", 2, "String", "demo.Producto"),
+                collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
+                        "productos", "remove", 1, "Integer")));
+
+        ModelValidator.Result result = ModelValidator.validate(expected, actual);
+
+        assertFalse(result.isValid());
+        assertTrue(result.findings().stream().anyMatch(f -> f.code().equals("MISSING_COLLECTION_OPERATION")
+                && f.path().equals("Usuario.productos.add")));
+    }
+
+    @Test
+    void doesNotAcceptPrivateMethodAsPublicCollectionOperation() {
+        TypeRef listType = listOf("demo.Producto");
+        ProjectModel expected = collectionOperationsModel(listType, List.of());
+        ProjectModel actual = collectionOperationsModel(listType, List.of(
+                collectionOperationMethod("addProducto", "void", Visibility.PRIVATE,
+                        "productos", "add", 1, "demo.Producto"),
+                collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
+                        "productos", "remove", 1, "int")));
+
+        ModelValidator.Result result = ModelValidator.validate(expected, actual);
+
+        assertFalse(result.isValid());
+        assertTrue(result.findings().stream().anyMatch(f -> f.code().equals("MISSING_COLLECTION_OPERATION")
+                && f.path().equals("Usuario.productos.add")));
+    }
+
+    @Test
+    void infersOperationsForPrivateCollectionWithoutWarningMarker() {
+        List<MethodInfo> operations = List.of(
+                collectionOperationMethod("addProducto", "void", Visibility.PUBLIC,
+                        "productos", "add", 1, "demo.Producto"),
+                collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
+                        "productos", "remove", 1, "int"));
+        ProjectModel expected = collectionOperationsModel(operations, false);
+        ProjectModel actual = collectionOperationsModel(operations, false);
+
+        ModelValidator.Result result = ModelValidator.validate(expected, actual);
+
+        assertTrue(result.isValid());
+        assertFalse(result.findings().stream().anyMatch(f -> f.code().equals("MISSING_COLLECTION_OPERATION")));
+    }
+
+    @Test
+    void createsTraceableDefaultValidationReportName() {
+        Path reportFile = ModelComparisonMain.defaultReportPath(Path.of("enunciado_practica_23.json"));
+
+        assertTrue(reportFile.getParent().equals(Path.of("output")));
+        assertTrue(reportFile.getFileName().toString()
+                .matches("validation_enunciado_practica_23_\\d{8}_\\d{6}(?:_\\d+)?\\.json"));
+    }
+
+    @Test
+    void writesValidationReportWithSummaryAndFindings() throws Exception {
+        ModelValidator.Result result = new ModelValidator.Result(List.of(
+                new ModelValidator.Finding(ModelValidator.Severity.ERROR, "MISSING_TYPE", "Account",
+                        "No se encontro el tipo requerido en la implementacion."),
+                new ModelValidator.Finding(ModelValidator.Severity.WARNING, "RELATION_KIND_UNCERTAIN",
+                        "Account -> Order", "La propiedad no se puede confirmar.")));
+        Path reportFile = tempDir.resolve("output/validation_report_test.json");
+
+        ModelComparisonMain.writeReport(reportFile, Path.of("expected.json"), Path.of("actual.json"), result);
+
+        JsonNode report = new ObjectMapper().readTree(reportFile.toFile());
+        assertFalse(report.get("valid").asBoolean());
+        assertFalse(report.has("result"));
+        assertTrue(report.get("summary").get("errors").asInt() == 1);
+        assertTrue(report.get("summary").get("warnings").asInt() == 1);
+        assertTrue(report.get("findings").isArray());
+        assertTrue(report.get("relationshipDecisions").isArray());
+        assertTrue(report.get("validationOptions").get("attributes").asBoolean());
+        assertFalse(report.get("readyForCrud").asBoolean());
+        assertTrue(report.get("findings").get(0).get("code").asText().equals("MISSING_TYPE"));
+        assertFalse(report.get("managerSelection").has("matchesExpected"));
+    }
 
     private static ProjectModel model(List<TypeInfo> types, List<Relation> relations,
                                       List<String> warnings, Analysis analysis) {
@@ -598,13 +797,22 @@ class ModelValidatorTest {
     }
 
     private static ProjectModel collectionOperationsModel(List<MethodInfo> userMethods) {
-                return collectionOperationsModel(userMethods, true);
-        }
+        return collectionOperationsModel(userMethods, true);
+    }
 
-        private static ProjectModel collectionOperationsModel(List<MethodInfo> userMethods, boolean markOperations) {
+    private static ProjectModel collectionOperationsModel(List<MethodInfo> userMethods, boolean markOperations) {
+        return collectionOperationsModel(listOf("demo.Producto"), userMethods, markOperations);
+    }
+
+    private static ProjectModel collectionOperationsModel(TypeRef collectionType, List<MethodInfo> userMethods) {
+        return collectionOperationsModel(collectionType, userMethods, false);
+    }
+
+    private static ProjectModel collectionOperationsModel(TypeRef collectionType, List<MethodInfo> userMethods,
+                                                           boolean markOperations) {
         return model(List.of(
                 type("demo.Usuario", "demo", TypeKind.CLASS,
-                        List.of(field("productos", listOf("demo.Producto"), Visibility.PRIVATE)),
+                        List.of(field("productos", collectionType, Visibility.PRIVATE)),
                         List.of(), userMethods, false),
                 type("demo.Producto", "demo", TypeKind.CLASS,
                         List.of(field("id", typeRef("int", false), Visibility.PRIVATE)),
@@ -649,8 +857,27 @@ class ModelValidatorTest {
                 parameters, List.of(), List.of(), true, null, null);
     }
 
+    private static MethodInfo collectionOperationMethod(String name, String returnType, Visibility visibility,
+                                                        String field, String invokedMethod, int argumentCount,
+                                                        String... parameterTypes) {
+        MethodInfo method = method(name, returnType, visibility, parameterTypes);
+        return new MethodInfo(method.name(), method.returnType(), method.visibility(), method.modifiers(),
+                method.parameters(), method.thrown(), method.annotations(), method.hasBody(), method.javadoc(),
+                method.location(), method.optional(),
+                List.of(new CollectionOperationCall(field, invokedMethod, argumentCount)));
+    }
+
     private static TypeRef listOf(String element) {
         return new TypeRef("List", null, false, List.of(typeRef(element, true)), 0);
+    }
+
+    private static TypeRef collectionOf(String name, String element) {
+        return new TypeRef(name, null, false, List.of(typeRef(element, true)), 0);
+    }
+
+    private static TypeRef mapOf(String key, String value) {
+        return new TypeRef("Map", null, false,
+                List.of(typeRef(key, !isBuiltIn(key)), typeRef(value, !isBuiltIn(value))), 0);
     }
 
     private static TypeRef typeRef(String name, boolean projectType) {
@@ -660,6 +887,7 @@ class ModelValidatorTest {
 
     private static boolean isBuiltIn(String type) {
         return List.of("void", "boolean", "byte", "short", "int", "long", "float", "double", "char",
+                "Boolean", "Byte", "Short", "Integer", "Long", "Float", "Double", "Character",
                 "String", "List").contains(type);
     }
 }

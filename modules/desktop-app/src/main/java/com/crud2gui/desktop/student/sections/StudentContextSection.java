@@ -34,7 +34,7 @@ import java.util.Objects;
 /**
  * Presenta el contexto de trabajo del alumno como un diagrama del flujo de código y validación.
  *
- * <p>La vista organiza las fuentes Java y el modelo generado en una rama, y el modelo de
+ * <p>La vista organiza los ficheros de código Java y el modelo generado en una rama, y el modelo de
  * referencia en otra. Ambas convergen en el informe de validación y continúan hacia la etapa
  * CRUD. Muestra las rutas registradas, el origen de los archivos, sus huellas disponibles y las
  * diferencias detectadas al recuperar el contexto. No modifica el estado del flujo: lee
@@ -403,8 +403,7 @@ public final class StudentContextSection extends Section {
      * @return contenedor de la etapa con sus controles visuales
      */
     private VBox stage(String id, String title, String type, Path file, String emptyMessage, Node details) {
-        Label marker = new Label(type);
-        marker.getStyleClass().add("workflow-context-stage-type");
+        Label marker = UiComponents.contextStageTypeBadge("student-context-stage-" + id + "-type", type);
         Label heading = new Label(title);
         heading.getStyleClass().add("workflow-context-stage-title");
         javafx.scene.layout.HBox header = new javafx.scene.layout.HBox(10, marker, heading);

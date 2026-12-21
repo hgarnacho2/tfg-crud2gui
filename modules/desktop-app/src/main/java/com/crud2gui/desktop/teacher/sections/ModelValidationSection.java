@@ -4,6 +4,7 @@ import com.crud2gui.common.env.DotEnv;
 import com.crud2gui.common.path.OutputDirectoryResolver;
 import com.crud2gui.modelvalidator.ModelComparisonMain;
 import com.crud2gui.modelvalidator.ValidationOptions;
+import com.crud2gui.desktop.workflow.WorkflowFileHashes;
 import com.crud2gui.desktop.workflow.WorkflowContext;
 import com.crud2gui.desktop.ui.Section;
 import com.crud2gui.desktop.ui.FileDialogs;
@@ -198,10 +199,12 @@ public class ModelValidationSection extends Section {
             return;
         }
         try {
-            var report = new ObjectMapper().readTree(reportFile.toFile());
-            if (report == null || !report.isObject()) {
+            JsonNode loadedReport = new ObjectMapper().readTree(reportFile.toFile());
+            if (loadedReport == null || !loadedReport.isObject()) {
                 throw new IOException("El informe guardado no contiene un objeto JSON.");
             }
+            ObjectNode report = (ObjectNode) loadedReport;
+            refreshSourceProvenance(report);
             outputName.setText(reportFile.getFileName().toString());
             outputPath.setText(reportFile.toAbsolutePath().normalize().getParent().toString());
             resultHost.getChildren().setAll(new ModelValidationResultView(report, reportFile));
@@ -248,6 +251,9 @@ public class ModelValidationSection extends Section {
         expectedModelFile = expectedModel;
         Path destination = outputFolder;
         ValidationOptions options = optionsView.getOptions();
+        SourceContext sourceContext = workflow == null ? null : new SourceContext(
+                workflow.getSelectedCodeFolder(), workflow.getGeneratedCodeModel(),
+                workflow.getCodeModelSourceHash(), workflow.getGeneratedCodeModelHash());
         setBusy(true);
         steps.get(2).setDisable(true);
         steps.get(2).pseudoClassStateChanged(COMPLETED, false);
@@ -258,8 +264,14 @@ public class ModelValidationSection extends Section {
         showStatus(validationStatus, "Comparando los modelos y generando el informe...", false);
         runTask(() -> {
             Path reportFile = validationReportPath(actualModel, expectedModel, destination);
+            SourceSnapshot before = snapshot(sourceContext, actualModel, expectedModel);
             ObjectNode report = ModelComparisonMain.compareFiles(expectedModel, actualModel,
                     options, reportFile);
+            if (sourceContext != null) {
+                SourceSnapshot after = snapshot(sourceContext, actualModel, expectedModel);
+                appendSourceProvenance(report, sourceContext, actualModel, expectedModel, before, after);
+                new ObjectMapper().writerWithDefaultPrettyPrinter().writeValue(reportFile.toFile(), report);
+            }
             return new ValidationOutput(report, reportFile);
         }, output -> {
             outputName.setText(output.reportFile().getFileName().toString());
@@ -289,6 +301,137 @@ public class ModelValidationSection extends Section {
                 ? ValidationStatus.fromReport(report.path("valid").asBoolean(),
                         report.path("readyForCrud").asBoolean())
                 : ValidationStatus.UNKNOWN;
+    }
+
+    private void refreshSourceProvenance(ObjectNode report) throws IOException {
+        JsonNode provenance = report.path("sourceProvenance");
+        if (provenance.isMissingNode()) {
+            if (workflow != null && report.path("valid").asBoolean()) {
+                report.put("readyForCrud", false);
+                report.withArray("findings").addObject()
+                        .put("severity", "WARNING")
+                        .put("code", "SOURCE_PROVENANCE_UNVERIFIED")
+                        .put("path", "sourceProvenance")
+                        .put("message", "El informe no conserva la huella de los ficheros de código Java ni su vínculo con el modelo "
+                                + "validado. No se puede confirmar que el código actual sea el que se analizó. "
+                                + "Vuelve a extraer el modelo desde la carpeta Java y a validarlo para comprobar "
+                                + "su procedencia antes de generar el CRUD.");
+                report.with("summary").put("warnings", report.path("summary").path("warnings").asInt() + 1);
+            }
+            return;
+        }
+
+        String sourceFolder = provenance.path("sourceFolder").asText(null);
+        String generatedModel = provenance.path("generatedModel").asText(null);
+        String actualModel = report.path("actualModel").asText(null);
+        String expectedModel = report.path("expectedModel").asText(null);
+        boolean matches = false;
+        try {
+            Path currentCodeFolder = workflow == null ? null : workflow.getSelectedCodeFolder();
+            Path currentGeneratedModel = workflow == null ? null : workflow.getGeneratedCodeModel();
+            Path currentJavaModel = workflow == null ? null : workflow.getSelectedJavaModel();
+            Path currentExpectedModel = workflow == null ? null : workflow.getSelectedInferredModel();
+            matches = "VERIFIED".equals(provenance.path("status").asText())
+                    && sourceFolder != null && generatedModel != null
+                    && samePath(generatedModel, actualModel)
+                    && samePath(sourceFolder, currentCodeFolder == null ? null : currentCodeFolder.toString())
+                    && samePath(generatedModel,
+                            currentGeneratedModel == null ? null : currentGeneratedModel.toString())
+                    && samePath(actualModel, currentJavaModel == null ? null : currentJavaModel.toString())
+                    && samePath(expectedModel, currentExpectedModel == null ? null : currentExpectedModel.toString())
+                    && Objects.equals(provenance.path("sourceHashAtExtraction").asText(null),
+                            workflow.getCodeModelSourceHash())
+                    && Objects.equals(provenance.path("modelHashAtExtraction").asText(null),
+                            workflow.getGeneratedCodeModelHash())
+                    && sameHash(sourceFolder, provenance.path("sourceHashAtValidation").asText(null))
+                    && sameHash(actualModel, provenance.path("actualModelHashAtValidation").asText(null))
+                    && sameHash(expectedModel, provenance.path("expectedModelHashAtValidation").asText(null));
+        } catch (IOException | RuntimeException exception) {
+            logger.warn("VALIDATION_PROVENANCE_CHECK_ERROR | No se pudo comprobar la vigencia del informe.",
+                    exception);
+        }
+        if (!matches) {
+            ((ObjectNode) provenance).put("status", "CHANGED_AFTER_VALIDATION");
+            report.put("readyForCrud", false);
+            report.withArray("findings").addObject()
+                    .put("severity", "WARNING")
+                    .put("code", "SOURCE_PROVENANCE_CHANGED")
+                    .put("path", "sourceProvenance")
+                    .put("message", "Los ficheros de código Java o los modelos cambiaron desde la validación. Vuelve a extraer y validar.");
+            report.with("summary").put("warnings", report.path("summary").path("warnings").asInt() + 1);
+        }
+    }
+
+    private static SourceSnapshot snapshot(SourceContext context, Path actualModel, Path expectedModel)
+            throws IOException {
+        return new SourceSnapshot(
+                context == null || context.sourceFolder() == null
+                        ? null : WorkflowFileHashes.calculate(context.sourceFolder()),
+                WorkflowFileHashes.calculate(actualModel),
+                WorkflowFileHashes.calculate(expectedModel));
+    }
+
+    private static void appendSourceProvenance(ObjectNode report, SourceContext context, Path actualModel,
+                                               Path expectedModel, SourceSnapshot before, SourceSnapshot after) {
+        boolean generatedModelSelected = context.sourceFolder() != null && context.generatedModel() != null
+                && samePath(context.generatedModel().toString(), actualModel.toString());
+        boolean inputsStable = before.equals(after);
+        boolean sourceMatchesExtraction = context.sourceHash() != null
+                && context.sourceHash().equals(after.sourceHash());
+        boolean modelMatchesExtraction = context.modelHash() != null
+                && context.modelHash().equals(after.actualModelHash());
+        boolean verified = generatedModelSelected && inputsStable && sourceMatchesExtraction
+                && modelMatchesExtraction;
+
+        ObjectNode provenance = report.putObject("sourceProvenance");
+        provenance.put("status", verified ? "VERIFIED" : context.sourceFolder() == null
+                ? "UNTRACKED" : "MISMATCH");
+        putPath(provenance, "sourceFolder", context.sourceFolder());
+        putPath(provenance, "generatedModel", context.generatedModel());
+        putPath(provenance, "actualModel", actualModel);
+        putPath(provenance, "expectedModel", expectedModel);
+        putHash(provenance, "sourceHashAtExtraction", context.sourceHash());
+        putHash(provenance, "sourceHashAtValidation", after.sourceHash());
+        putHash(provenance, "modelHashAtExtraction", context.modelHash());
+        putHash(provenance, "actualModelHashAtValidation", after.actualModelHash());
+        putHash(provenance, "expectedModelHashAtValidation", after.expectedModelHash());
+        provenance.put("validationInputsStable", inputsStable);
+
+        if (!verified) {
+            report.put("readyForCrud", false);
+            report.withArray("findings").addObject()
+                    .put("severity", "WARNING")
+                    .put("code", "SOURCE_PROVENANCE_UNVERIFIED")
+                    .put("path", "sourceProvenance")
+                    .put("message", "No se puede confirmar que el código Java actual sea el origen exacto del modelo validado.");
+            report.with("summary").put("warnings", report.path("summary").path("warnings").asInt() + 1);
+        }
+    }
+
+    private static boolean sameHash(String path, String expectedHash) throws IOException {
+        return path != null && expectedHash != null
+                && expectedHash.equals(WorkflowFileHashes.calculate(Path.of(path)));
+    }
+
+    private static boolean samePath(String first, String second) {
+        return first != null && second != null
+                && Path.of(first).toAbsolutePath().normalize().equals(Path.of(second).toAbsolutePath().normalize());
+    }
+
+    private static void putPath(ObjectNode object, String key, Path path) {
+        if (path == null) {
+            object.putNull(key);
+        } else {
+            object.put(key, path.toAbsolutePath().normalize().toString());
+        }
+    }
+
+    private static void putHash(ObjectNode object, String key, String value) {
+        if (value == null) {
+            object.putNull(key);
+        } else {
+            object.put(key, value);
+        }
     }
 
     private Path validationReportPath(Path actualModel, Path expectedModel, Path destination) {
@@ -361,6 +504,10 @@ public class ModelValidationSection extends Section {
             return ValidationOptions.defaults();
         }
     }
+
+    private record SourceContext(Path sourceFolder, Path generatedModel, String sourceHash, String modelHash) { }
+
+    private record SourceSnapshot(String sourceHash, String actualModelHash, String expectedModelHash) { }
 
     private record ValidationOutput(ObjectNode report, Path reportFile) { }
 

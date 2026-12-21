@@ -176,6 +176,30 @@ public final class WorkflowFileHashes {
     }
 
     /**
+     * Calcula una huella SHA-256 nueva para un archivo regular o una carpeta de código Java.
+     *
+     * <p>En el caso de un archivo, la huella se obtiene de su contenido. Para una carpeta,
+     * se calcula a partir de las rutas relativas y el contenido de sus archivos {@code .java},
+     * incluidos los de las subcarpetas.</p>
+     *
+     * @param path ruta del archivo o de la carpeta que se quiere calcular
+     * @return huella SHA-256 expresada como 64 caracteres hexadecimales en minúsculas
+     * @throws IllegalArgumentException si {@code path} es {@code null}
+     * @throws IOException si la ruta no está disponible, no es un archivo regular ni una
+     *                      carpeta, o no se puede leer su contenido
+     */
+    public static String calculate(Path path) throws IOException {
+        if (path == null) {
+            throw new IllegalArgumentException("La ruta que se va a calcular no puede ser nula.");
+        }
+        String hash = hashPath(normalize(path));
+        if (hash == null) {
+            throw new IOException("La ruta no es un archivo ni una carpeta disponibles: " + path);
+        }
+        return hash;
+    }
+
+    /**
      * Escribe las huellas actuales en la propiedad {@code fileHashes} del objeto JSON.
      *
      * <p>Cada clave es la ruta absoluta normalizada de un archivo o carpeta registrada y cada

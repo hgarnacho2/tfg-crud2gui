@@ -243,6 +243,44 @@ class ProjectParserTest {
     }
 
     @Test
+    void extraeMutacionesDirectasDeAtributosDeColeccion(@TempDir Path directory) throws Exception {
+        Files.writeString(directory.resolve("Manager.java"), """
+                package demo;
+                import java.util.ArrayList;
+                import java.util.List;
+                class Manager {
+                    private List<Usuario> usuarios = new ArrayList<>();
+                    public void addUser(Usuario usuario) {
+                        if (usuario != null) usuarios.add(usuario);
+                    }
+                    public void addConThis(Usuario usuario) { this.usuarios.add(usuario); }
+                    public void addEnLambda(Usuario usuario) {
+                        Runnable accion = () -> usuarios.add(usuario);
+                    }
+                    public void addLocal(Usuario usuario) {
+                        List<Usuario> usuarios = new ArrayList<>();
+                        usuarios.add(usuario);
+                    }
+                    public void addViaGetter(Usuario usuario) { getUsuarios().add(usuario); }
+                    public List<Usuario> getUsuarios() { return usuarios; }
+                }
+                class Usuario {}
+                """);
+
+        ProjectModel model = new ProjectParser().parse(directory);
+        TypeInfo manager = type(model, "demo.Manager");
+
+        assertEquals(List.of(new CollectionOperationCall("usuarios", "add", 1)),
+                method(manager, "addUser").collectionOperations());
+        assertEquals(List.of(new CollectionOperationCall("usuarios", "add", 1)),
+                method(manager, "addConThis").collectionOperations());
+        assertTrue(method(manager, "addEnLambda").collectionOperations().isEmpty());
+        assertTrue(method(manager, "addLocal").collectionOperations().isEmpty());
+        assertTrue(method(manager, "addViaGetter").collectionOperations().isEmpty());
+        assertDoesNotThrow(() -> ModelIO.toJson(model));
+    }
+
+    @Test
     void enumObligatorioEnConstructorEsAsociacionDeMultiplicidadUno() throws Exception {
         ProjectModel practice = parse("practica-2023");
 

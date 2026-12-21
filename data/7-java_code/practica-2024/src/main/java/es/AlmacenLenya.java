@@ -40,12 +40,30 @@ public class AlmacenLenya {
         c.imprimeInformacion();
     }
 
+    public void eliminarPueblo(Pueblo p) {
+        pueblos.remove(p);
+        p.imprimeInformacion();
+        System.out.println("PUEBLO ELIMINADO");
+    }
+
+    public void eliminarCliente(Cliente c) {
+        clientes.remove(c);
+        c.imprimeInformacion();
+        System.out.println("CLIENTE ELIMINADO");
+    }
+
     /** Anade el pedido y resta su cantidad del stock. */
     public void anyadirPedido(Pedido p) {
         pedidos.add(p);
         cantidadDisponible -= p.getCantidad();
         System.out.println("PEDIDO AÑADIDO");
         p.imprimeInformacion();
+    }
+
+    public void eliminarPedido(Pedido p) {
+        pedidos.remove(p);
+        p.imprimeInformacion();
+        System.out.println("PEDIDO ELIMINADO");
     }
 
     public void anyadirLenya(int cantidad) {

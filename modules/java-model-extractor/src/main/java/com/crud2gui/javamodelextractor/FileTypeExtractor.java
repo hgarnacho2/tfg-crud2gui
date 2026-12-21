@@ -1,6 +1,7 @@
 package com.crud2gui.javamodelextractor;
 
 import com.crud2gui.model.AnnotationInfo;
+import com.crud2gui.model.CollectionOperationCall;
 import com.crud2gui.model.ConstructorInfo;
 import com.crud2gui.model.EnumConstantInfo;
 import com.crud2gui.model.FieldInfo;
@@ -27,6 +28,13 @@ import com.github.javaparser.ast.body.Parameter;
 import com.github.javaparser.ast.body.RecordDeclaration;
 import com.github.javaparser.ast.body.TypeDeclaration;
 import com.github.javaparser.ast.body.VariableDeclarator;
+import com.github.javaparser.ast.expr.Expression;
+import com.github.javaparser.ast.expr.FieldAccessExpr;
+import com.github.javaparser.ast.expr.LambdaExpr;
+import com.github.javaparser.ast.expr.MethodCallExpr;
+import com.github.javaparser.ast.expr.NameExpr;
+import com.github.javaparser.ast.expr.ObjectCreationExpr;
+import com.github.javaparser.ast.expr.ThisExpr;
 import com.github.javaparser.ast.nodeTypes.NodeWithAnnotations;
 import com.github.javaparser.ast.nodeTypes.NodeWithJavadoc;
 import com.github.javaparser.ast.nodeTypes.NodeWithModifiers;
@@ -36,9 +44,11 @@ import com.github.javaparser.ast.type.TypeParameter;
 import com.github.javaparser.javadoc.JavadocBlockTag;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Convierte las declaraciones Java de clases (concretas o abstractas), interfaces, enums, records y
@@ -148,9 +158,11 @@ final class FileTypeExtractor {
                 boolean hasBody = m.getBody().isPresent();
                 if (inInterface && !hasBody && !mods.contains(Modifier.ABSTRACT)) mods.add(Modifier.ABSTRACT);
                 if (isMain(m)) hasMain = true;
+                List<ParameterInfo> methodParameters = parameters(m.getParameters(), ctx);
                 methods.add(new MethodInfo(m.getNameAsString(), resolver.resolve(m.getType(), ctx), vis, mods,
-                        parameters(m.getParameters(), ctx), thrown(m.getThrownExceptions(), ctx),
-                        annotations(m), hasBody, javadoc(m), loc(m)));
+                        methodParameters, thrown(m.getThrownExceptions(), ctx),
+                        annotations(m), hasBody, javadoc(m), loc(m), false,
+                        collectionOperationCalls(m, td)));
             } else if (member instanceof AnnotationMemberDeclaration am) {
                 methods.add(new MethodInfo(am.getNameAsString(), resolver.resolve(am.getType(), ctx),
                         Visibility.PUBLIC, List.of(Modifier.ABSTRACT), List.of(), List.of(),
@@ -185,6 +197,107 @@ final class FileTypeExtractor {
             out.add(new ParameterInfo(p.getNameAsString(), resolver.resolve(p.getType(), ctx), p.isVarArgs()));
         }
         return out;
+    }
+
+    /**
+     * Extrae las llamadas directas de mutación de colecciones presentes en el cuerpo de un método.
+     *
+     * <p>Solo registra llamadas cuyo receptor es un atributo declarado por el tipo propietario.
+     * Ignora las llamadas diferidas y los nombres de atributos ocultos por parámetros o variables
+     * locales.</p>
+     *
+     * @param method método cuyo cuerpo se analiza
+     * @param owner tipo que declara los atributos candidatos
+     * @return llamadas encontradas, como lista inmutable; vacía si el método no tiene cuerpo
+     */
+    private static List<CollectionOperationCall> collectionOperationCalls(MethodDeclaration method,
+                                                                          TypeDeclaration<?> owner) {
+        if (method.getBody().isEmpty()) return List.of();
+
+        Set<String> fieldNames = new HashSet<>();
+        for (BodyDeclaration<?> member : owner.getMembers()) {
+            if (member instanceof FieldDeclaration field) {
+                field.getVariables().forEach(variable -> fieldNames.add(variable.getNameAsString()));
+            }
+        }
+
+        Set<String> shadowedNames = new HashSet<>();
+        method.getParameters().forEach(parameter -> shadowedNames.add(parameter.getNameAsString()));
+        method.getBody().orElseThrow().findAll(VariableDeclarator.class)
+                .forEach(variable -> shadowedNames.add(variable.getNameAsString()));
+        method.getBody().orElseThrow().findAll(Parameter.class)
+                .forEach(parameter -> shadowedNames.add(parameter.getNameAsString()));
+
+        List<CollectionOperationCall> calls = new ArrayList<>();
+        for (MethodCallExpr call : method.getBody().orElseThrow().findAll(MethodCallExpr.class)) {
+            if (isDeferredCall(call, method, owner) || !isCollectionMutationName(call.getNameAsString())) continue;
+            String field = collectionFieldReceiver(call.getScope().orElse(null), fieldNames, shadowedNames);
+            if (field == null) continue;
+
+            calls.add(new CollectionOperationCall(field, call.getNameAsString(),
+                    call.getArguments().size()));
+        }
+        return List.copyOf(calls);
+    }
+
+    /**
+     * Indica si una llamada está dentro de una ejecución diferida o de otro tipo anidado.
+     *
+     * <p>Se consideran diferidas las llamadas dentro de lambdas, clases anónimas, métodos anidados
+     * o tipos distintos del propietario. Estas llamadas no se atribuyen al cuerpo directo del método.</p>
+     *
+     * @param call llamada que se comprueba
+     * @param method método cuyo cuerpo se analiza
+     * @param owner tipo que declara el método
+     * @return {@code true} si la llamada no pertenece directamente al cuerpo de {@code method}
+     */
+    private static boolean isDeferredCall(MethodCallExpr call, MethodDeclaration method,
+                                          TypeDeclaration<?> owner) {
+        Node current = call;
+        while (current != null && current != method) {
+            if (current instanceof LambdaExpr
+                    || current instanceof ObjectCreationExpr creation
+                            && creation.getAnonymousClassBody().isPresent()
+                    || current instanceof MethodDeclaration) {
+                return true;
+            }
+            if (current instanceof TypeDeclaration<?> nestedType && nestedType != owner) return true;
+            current = current.getParentNode().orElse(null);
+        }
+        return current != method;
+    }
+
+    /**
+     * Resuelve si el ámbito de una llamada se refiere a un atributo del tipo propietario.
+     *
+     * <p>Acepta referencias sin cualificar, si el nombre no está oculto, y referencias explícitas
+     * a {@code this.atributo}.</p>
+     *
+     * @param scope ámbito de la llamada, o {@code null} si no tiene uno
+     * @param fieldNames nombres de atributos declarados por el tipo propietario
+     * @param shadowedNames nombres ocultos por parámetros o variables locales
+     * @return nombre del atributo receptor o {@code null} si el ámbito no corresponde a uno
+     */
+    private static String collectionFieldReceiver(Expression scope, Set<String> fieldNames,
+                                                  Set<String> shadowedNames) {
+        if (scope instanceof NameExpr name) {
+            String field = name.getNameAsString();
+            return fieldNames.contains(field) && !shadowedNames.contains(field) ? field : null;
+        }
+        if (scope instanceof FieldAccessExpr access && access.getScope() instanceof ThisExpr) {
+            String field = access.getNameAsString();
+            return fieldNames.contains(field) ? field : null;
+        }
+        return null;
+    }
+
+    private static boolean isCollectionMutationName(String name) {
+        return switch (name.toLowerCase(java.util.Locale.ROOT)) {
+            case "add", "addfirst", "addlast", "offer", "offerfirst", "offerlast", "push",
+                    "put", "putifabsent", "remove", "removeif", "removefirstoccurrence",
+                    "removelastoccurrence" -> true;
+            default -> false;
+        };
     }
 
     /**

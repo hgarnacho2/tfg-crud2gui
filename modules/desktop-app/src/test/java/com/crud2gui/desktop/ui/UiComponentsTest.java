@@ -45,6 +45,9 @@ class UiComponentsTest {
     @Test
     void contextStatusLabelsExplainTheirMeaning() throws Exception {
         onJavaFxThread(() -> {
+            Label pdfType = UiComponents.contextStageTypeBadge("pdf-type", "PDF");
+            assertEquals("Tipo de archivo o resultado asociado a esta etapa: PDF.",
+                    pdfType.getTooltip().getText());
             assertTrue(UiComponents.contextOriginBadge("input", "ENTRADA").getTooltip().getText()
                     .contains("entrada inicial del flujo"));
             assertTrue(UiComponents.contextOriginBadge("generated", "GENERADO").getTooltip().getText()
@@ -53,6 +56,10 @@ class UiComponentsTest {
                     .contains("elegido manualmente"));
             assertTrue(UiComponents.contextOriginBadge("unknown", "ORIGEN DESCONOCIDO").getTooltip().getText()
                     .contains("no contiene información"));
+            String fullHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+            Label hashBadge = UiComponents.contextFileHashBadge("hash", fullHash);
+            assertEquals("Huella SHA-256 completa: " + fullHash, hashBadge.getAccessibleText());
+            assertEquals("Huella SHA-256 completa: " + fullHash, hashBadge.getTooltip().getText());
             assertTrue(UiComponents.contextUnavailableLabel().getTooltip().getText()
                     .contains("no existe o no se puede leer"));
         });
@@ -80,7 +87,7 @@ class UiComponentsTest {
                 assertEquals(0, badge.getBorder().getStrokes().get(0).getWidths().getTop());
                 String iconColor = switch (status) {
                     case READY_FOR_CRUD -> "#087e65";
-                    case PENDING_REVIEW -> "#a87516";
+                    case PENDING_REVIEW -> "#FFA500";
                     case INVALID -> "#b42318";
                     default -> "#75837d";
                 };

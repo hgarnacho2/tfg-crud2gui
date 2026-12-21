@@ -23,16 +23,21 @@ import java.util.Objects;
 /**
  * Mantiene y persiste el estado del flujo de modelos de una cuenta de alumno.
  *
- * <p>El contexto conserva rutas a la carpeta de código, a los modelos generados o
- * seleccionados y al informe de validación, junto con las selecciones manuales y el
- * estado de validación. También guarda las huellas SHA-256 de los archivos registrados y
- * una huella agregada de los archivos Java de la carpeta de código seleccionada. Al cargar
- * el contexto, compara esas referencias con el contenido actual para detectar modificaciones,
- * archivos Java añadidos o eliminados y cambios de nombre.</p>
+ * <p>Conserva las rutas de la carpeta Java, los modelos de código y de referencia, el informe
+ * de validación y las selecciones manuales o automáticas. También guarda el estado de validación,
+ * las huellas SHA-256 de los archivos registrados y las huellas que vinculan el modelo extraído
+ * con sus fuentes Java. Cuando se carga el contexto, compara las referencias disponibles con
+ * los archivos actuales para detectar cambios, adiciones, eliminaciones y renombrados.</p>
  *
- * <p>El estado se almacena como JSON bajo {@code ~/.crud2gui/student-workflows/};
- * el nombre del archivo deriva del SHA-256 del identificador de usuario. Los archivos
- * referenciados no se copian, modifican ni eliminan al guardar o reiniciar el contexto.</p>
+ * <p>El estado se almacena en un archivo JSON bajo {@code ~/.crud2gui/student-workflows/}.
+ * El nombre del archivo se deriva del SHA-256 del identificador de usuario, que no se guarda
+ * en claro. Al cambiar una entrada que afecta a la validación, se invalida el informe asociado.
+ * Las rutas son referencias: guardar o reiniciar el contexto no copia, modifica ni elimina los
+ * archivos referenciados.</p>
+ *
+ * <p>Los errores de lectura, escritura y comprobación de procedencia se registran en el log;
+ * cuando es posible, el flujo continúa con el estado disponible o marca la validación como
+ * desconocida o pendiente de revisión.</p>
  */
 public final class StudentWorkflowContext implements WorkflowContext {
 
@@ -54,6 +59,10 @@ public final class StudentWorkflowContext implements WorkflowContext {
     private Path codeFolder;
     /** Último modelo de código generado por el flujo. */
     private Path codeModel;
+    /** Huella de los ficheros de código Java usados para generar {@link #codeModel}. */
+    private String codeModelSourceHash;
+    /** Huella del JSON generado al extraer esas fuentes. */
+    private String codeModelContentHash;
     /** Modelo de código elegido para validar, generado o seleccionado manualmente. */
     private Path selectedJavaModel;
     /** Modelo de referencia elegido para validar. */
@@ -96,7 +105,8 @@ public final class StudentWorkflowContext implements WorkflowContext {
     /**
      * Indica si hay alguna ruta o selección manual guardada en el contexto.
      *
-     * <p>La respuesta no depende de que los archivos referenciados sigan existiendo.</p>
+     * <p>Solo comprueba si el estado contiene alguna ruta o selección; no comprueba que los
+     * archivos referenciados sigan existiendo ni que puedan leerse.</p>
      *
      * @return {@code true} si hay estado guardado que ofrecer al iniciar el flujo
      */
@@ -114,6 +124,8 @@ public final class StudentWorkflowContext implements WorkflowContext {
     public void reset() {
         codeFolder = null;
         codeModel = null;
+        codeModelSourceHash = null;
+        codeModelContentHash = null;
         selectedJavaModel = null;
         selectedInferredModel = null;
         clearValidationReport();
@@ -137,6 +149,8 @@ public final class StudentWorkflowContext implements WorkflowContext {
         if (!Objects.equals(codeFolder, selected)) {
             codeFolder = selected;
             codeModel = null;
+            codeModelSourceHash = null;
+            codeModelContentHash = null;
             if (!javaModelManual) {
                 selectedJavaModel = null;
             }
@@ -162,13 +176,48 @@ public final class StudentWorkflowContext implements WorkflowContext {
      * Registra el modelo JSON generado desde el código fuente.
      *
      * <p>Si no hay una selección Java manual, el modelo generado pasa a ser la selección
-     * activa. También invalida el informe de validación y el modelo de referencia anteriores.</p>
+     * activa. No registra huellas de procedencia. También invalida el informe de validación
+     * y el modelo de referencia anteriores. Si hay una selección manual, esta se conserva.</p>
      *
      * @param path ruta del modelo generado, o {@code null} para quitarlo
      */
     @Override
     public void recordCodeModel(Path path) {
+        recordCodeModel(path, null);
+    }
+
+    /**
+     * Registra el modelo generado y la huella de los ficheros de código Java que lo originaron.
+     *
+     * <p>Delega en la variante que recibe ambas huellas, dejando sin registrar la del modelo.
+     * Al registrar el modelo se invalida el informe de validación anterior y se persiste el
+     * cambio. Si no hay selección manual, el modelo generado pasa a ser el modelo Java activo.</p>
+     *
+     * @param path ruta del modelo generado, o {@code null} para quitarlo
+     * @param sourceHash huella SHA-256 de los ficheros de código Java, o {@code null} si no está disponible
+     */
+    @Override
+    public void recordCodeModel(Path path, String sourceHash) {
+        recordCodeModel(path, sourceHash, null);
+    }
+
+    /**
+     * Registra el modelo generado junto con las huellas de sus fuentes Java y de su contenido.
+     *
+     * <p>Si no hay una selección manual, el modelo pasa a ser la selección activa para validar.
+     * También invalida el informe anterior y la selección del modelo de referencia, y persiste
+     * el nuevo estado del contexto. Las huellas se guardan como referencia; este método no las
+     * recalcula ni comprueba que correspondan al contenido actual.</p>
+     *
+     * @param path ruta del modelo generado, o {@code null} para quitarlo
+     * @param sourceHash huella SHA-256 de los ficheros de código Java usados, o {@code null} si no está disponible
+     * @param modelHash huella SHA-256 del JSON generado, o {@code null} si no está disponible
+     */
+    @Override
+    public void recordCodeModel(Path path, String sourceHash, String modelHash) {
         codeModel = normalize(path);
+        codeModelSourceHash = sourceHash;
+        codeModelContentHash = modelHash;
         clearValidationReport();
         if (!javaModelManual) {
             selectedJavaModel = codeModel;
@@ -176,6 +225,32 @@ public final class StudentWorkflowContext implements WorkflowContext {
         selectedInferredModel = null;
         inferredModelManual = false;
         persist();
+    }
+
+    /**
+     * Devuelve la huella del JSON generado y guardada en el contexto del alumno.
+     *
+     * <p>Sobrescribe el valor predeterminado de la interfaz, que devuelve {@code null},
+     * para que el flujo pueda verificar el modelo generado frente al archivo actual.</p>
+     *
+     * @return huella SHA-256 del JSON generado, o {@code null} si no se registró
+     */
+    @Override
+    public String getGeneratedCodeModelHash() {
+        return codeModelContentHash;
+    }
+
+    /**
+     * Devuelve la huella de los ficheros de código Java guardada al generar el modelo.
+     *
+     * <p>Sobrescribe el valor predeterminado de la interfaz, que devuelve {@code null},
+     * y permite comprobar que los ficheros de código Java actuales siguen correspondiendo al modelo.</p>
+     *
+     * @return huella SHA-256 de los ficheros de código Java, o {@code null} si no se registró
+     */
+    @Override
+    public String getCodeModelSourceHash() {
+        return codeModelSourceHash;
     }
 
     /**
@@ -281,7 +356,11 @@ public final class StudentWorkflowContext implements WorkflowContext {
     /**
      * Registra un informe de validación y obtiene su estado leyendo el propio informe.
      *
-     * @param path ruta del informe generado, o {@code null} para eliminarlo
+     * <p>Si no se puede interpretar el informe, el estado queda como {@link ValidationStatus#UNKNOWN}.
+     * Pasar {@code null} quita la referencia al informe y deja el estado como
+     * {@link ValidationStatus#NOT_VALIDATED}.</p>
+     *
+     * @param path ruta del informe generado, o {@code null} para quitar la referencia
      */
     @Override
     public void recordValidationReport(Path path) {
@@ -315,10 +394,12 @@ public final class StudentWorkflowContext implements WorkflowContext {
     }
 
     /**
-     * Obtiene la huella SHA-256 de referencia guardada para un archivo.
+     * Obtiene la huella SHA-256 de referencia guardada para un archivo o carpeta registrada.
      *
-     * @param file ruta del archivo
-     * @return huella hexadecimal completa o {@code null} si no se registró una
+     * <p>No vuelve a calcular la huella; devuelve la capturada o cargada en el contexto.</p>
+     *
+     * @param file ruta del archivo o carpeta; puede ser {@code null}
+     * @return huella hexadecimal completa o {@code null} si no hay una referencia guardada
      */
     @Override
     public String getFileHash(Path file) {
@@ -326,10 +407,13 @@ public final class StudentWorkflowContext implements WorkflowContext {
     }
 
     /**
-     * Indica si el contenido del archivo difiere de su huella al cargar el contexto.
+     * Indica si el contenido del archivo o carpeta difiere de su huella de referencia.
      *
-     * @param file ruta del archivo
-     * @return {@code true} si se detectó una diferencia durante la carga
+     * <p>Consulta las diferencias detectadas al cargar o comparar el contexto; no calcula una
+     * huella nueva en esta llamada.</p>
+     *
+     * @param file ruta del archivo o carpeta; puede ser {@code null}
+     * @return {@code true} si la última comparación detectó un cambio
      */
     @Override
     public boolean isFileChanged(Path file) {
@@ -337,16 +421,85 @@ public final class StudentWorkflowContext implements WorkflowContext {
     }
 
     /**
-     * Obtiene el estado persistido de validación si el informe sigue disponible.
+     * Obtiene el estado de validación vigente si el informe sigue disponible.
      *
-     * @return estado guardado, o {@link ValidationStatus#NOT_VALIDATED} si no hay informe utilizable
+     * <p>Si el estado guardado permite generar CRUD, comprueba además que el informe siga
+     * vinculado a los ficheros de código Java y modelos actuales. Si no puede confirmar esa 
+     * procedencia, devuelve {@link ValidationStatus#PENDING_REVIEW}.</p>
+     *
+     * @return estado vigente, o {@link ValidationStatus#NOT_VALIDATED} si no hay informe utilizable
      */
     @Override
     public ValidationStatus getValidationStatus() {
-        return getValidationReport() == null ? ValidationStatus.NOT_VALIDATED : validationStatus;
+        if (getValidationReport() == null) {
+            return ValidationStatus.NOT_VALIDATED;
+        }
+        if (validationStatus == ValidationStatus.READY_FOR_CRUD && !hasCurrentSourceProvenance()) {
+            return ValidationStatus.PENDING_REVIEW;
+        }
+        return validationStatus;
     }
 
-    /** Elimina la referencia al informe y devuelve su estado a {@link ValidationStatus#NOT_VALIDATED}. */
+    /**
+     * Comprueba que el informe de validación sigue vinculado a los ficheros de código Java y modelos
+     * actuales.
+     *
+     * <p>Verifica el estado de procedencia del informe, las rutas guardadas y las huellas
+     * registradas al extraer y validar. Además, calcula de nuevo las huellas de la carpeta Java,
+     * del modelo generado y del modelo de referencia y las compara con las incluidas en el
+     * informe. Ante datos ausentes, discrepancias o errores de lectura, la procedencia no se
+     * considera vigente.</p>
+     *
+     * @return {@code true} solo si se confirma que el informe corresponde a los archivos actuales
+     */
+    private boolean hasCurrentSourceProvenance() {
+        try {
+            JsonNode report = MAPPER.readTree(validationReport.toFile());
+            JsonNode provenance = report.path("sourceProvenance");
+            if (!"VERIFIED".equals(provenance.path("status").asText())
+                    || codeFolder == null || codeModel == null
+                    || !samePath(provenance.path("sourceFolder").asText(null), codeFolder)
+                    || !samePath(provenance.path("generatedModel").asText(null), codeModel)
+                    || !samePath(provenance.path("actualModel").asText(null), codeModel)
+                    || !samePath(provenance.path("expectedModel").asText(null), getSelectedInferredModel())
+                    || !Objects.equals(codeModelSourceHash,
+                            provenance.path("sourceHashAtExtraction").asText(null))
+                    || !Objects.equals(codeModelContentHash,
+                            provenance.path("modelHashAtExtraction").asText(null))) {
+                return false;
+            }
+            return Objects.equals(provenance.path("sourceHashAtValidation").asText(null),
+                            WorkflowFileHashes.calculate(codeFolder))
+                    && Objects.equals(provenance.path("actualModelHashAtValidation").asText(null),
+                            WorkflowFileHashes.calculate(codeModel))
+                    && Objects.equals(provenance.path("expectedModelHashAtValidation").asText(null),
+                            WorkflowFileHashes.calculate(getSelectedInferredModel()));
+        } catch (IOException | RuntimeException exception) {
+            LOGGER.warn("STUDENT_VALIDATION_PROVENANCE_ERROR | No se pudo verificar el origen del modelo.",
+                    exception);
+            return false;
+        }
+    }
+
+    /**
+     * Compara una ruta almacenada con una ruta actual tras convertir ambas a rutas absolutas
+     * normalizadas.
+     *
+     * @param stored ruta serializada en el informe
+     * @param current ruta actual del contexto
+     * @return {@code true} si ambas rutas existen y son iguales después de normalizarlas
+     */
+    private static boolean samePath(String stored, Path current) {
+        return stored != null && current != null
+                && Path.of(stored).toAbsolutePath().normalize().equals(current.toAbsolutePath().normalize());
+    }
+
+    /**
+     * Invalida el informe asociado al contexto y restablece su estado.
+     *
+     * <p>Elimina la ruta y asigna {@link ValidationStatus#NOT_VALIDATED}; no borra el archivo
+     * del informe.</p>
+     */
     private void clearValidationReport() {
         validationReport = null;
         validationStatus = ValidationStatus.NOT_VALIDATED;
@@ -356,8 +509,10 @@ public final class StudentWorkflowContext implements WorkflowContext {
      * Carga el estado JSON si existe, es compatible y contiene las huellas requeridas.
      *
      * <p>Después de leer las rutas y huellas, compara el contenido de los archivos disponibles
-     * con sus valores de referencia. Los errores de lectura se registran para diagnóstico,
-     * y la aplicación continúa con el estado que haya podido recuperar.</p>
+     * con sus valores de referencia. Si el archivo no existe, conserva el estado inicial; si su
+     * versión no es compatible o faltan las huellas requeridas, lo ignora. Los errores de lectura
+     * se registran para diagnóstico y la aplicación continúa con el estado que haya podido
+     * recuperar.</p>
      */
     private void load() {
         if (!Files.isRegularFile(stateFile)) {
@@ -372,6 +527,8 @@ public final class StudentWorkflowContext implements WorkflowContext {
             }
             codeFolder = readPath(root, "codeFolder");
             codeModel = readPath(root, "codeModel");
+            codeModelSourceHash = root.path("codeModelSourceHash").asText(null);
+            codeModelContentHash = root.path("codeModelContentHash").asText(null);
             selectedJavaModel = readPath(root, "selectedJavaModel");
             selectedInferredModel = readPath(root, "selectedInferredModel");
             validationReport = readPath(root, "validationReport");
@@ -390,8 +547,12 @@ public final class StudentWorkflowContext implements WorkflowContext {
     /**
      * Obtiene el estado de validación guardado o lo deriva del informe si no está almacenado.
      *
+     * <p>Si el valor persistido no coincide con un estado conocido, devuelve
+     * {@link ValidationStatus#UNKNOWN}. Si el campo no está presente, intenta leer el informe
+     * asociado.</p>
+     *
      * @param root objeto JSON del contexto
-     * @return estado válido guardado, estado derivado del informe o {@code UNKNOWN}
+     * @return estado reconocido, estado derivado del informe o {@link ValidationStatus#UNKNOWN}
      */
     private ValidationStatus readValidationStatus(JsonNode root) {
         String stored = root.path("validationStatus").asText(null);
@@ -406,11 +567,15 @@ public final class StudentWorkflowContext implements WorkflowContext {
     }
 
     /**
-     * Lee el campo {@code valid} del informe y lo convierte a un estado del flujo.
+     * Lee los campos {@code valid} y {@code readyForCrud} del informe y deriva el estado del flujo.
      *
-     * @param reportFile ruta del informe
-     * @return estado derivado del informe, {@code NOT_VALIDATED} si no hay ruta o
-     *         {@code UNKNOWN} si no se puede interpretar
+     * <p>Devuelve {@link ValidationStatus#NOT_VALIDATED} si no hay ruta y
+     * {@link ValidationStatus#UNKNOWN} si el informe no tiene el formato esperado o no se puede
+     * leer.</p>
+     *
+     * @param reportFile ruta del informe que se leerá
+     * @return estado derivado del informe, {@link ValidationStatus#NOT_VALIDATED} si no hay ruta,
+     *         o {@link ValidationStatus#UNKNOWN} si no se puede interpretar
      */
     private ValidationStatus readReportStatus(Path reportFile) {
         if (reportFile == null) {
@@ -432,7 +597,14 @@ public final class StudentWorkflowContext implements WorkflowContext {
      * Serializa el estado y las huellas en un archivo temporal y lo reemplaza de forma atómica
      * cuando el sistema de archivos lo permite.
      *
-     * <p>Los errores se registran; no se propagan al flujo de interfaz.</p>
+     * <p>También persiste las huellas de los ficheros de código Java usadas para generar el modelo y del
+     * JSON resultante. Se utilizan al cargar el contexto para comprobar que ambos siguen
+     * correspondiéndose con los archivos actuales.</p>
+     *
+     * <p>Antes de escribir, captura las huellas que falten para las rutas registradas. El archivo
+     * se escribe primero en una ubicación temporal y luego reemplaza al anterior, mediante un
+     * movimiento atómico cuando el sistema de archivos lo permite. Los errores se registran y no
+     * se propagan al flujo de interfaz.</p>
      */
     private void persist() {
         Path parent = stateFile.getParent();
@@ -445,6 +617,8 @@ public final class StudentWorkflowContext implements WorkflowContext {
             root.put("version", VERSION);
             writePath(root, "codeFolder", codeFolder);
             writePath(root, "codeModel", codeModel);
+            root.put("codeModelSourceHash", codeModelSourceHash);
+            root.put("codeModelContentHash", codeModelContentHash);
             writePath(root, "selectedJavaModel", selectedJavaModel);
             writePath(root, "selectedInferredModel", selectedInferredModel);
             writePath(root, "validationReport", validationReport);
@@ -501,6 +675,7 @@ public final class StudentWorkflowContext implements WorkflowContext {
      * @param root objeto JSON que contiene las propiedades del contexto
      * @param field nombre del campo de ruta
      * @return ruta absoluta normalizada o {@code null} si el campo falta o es nulo
+     * @throws java.nio.file.InvalidPathException si el valor almacenado no tiene un formato de ruta válido
      */
     private static Path readPath(JsonNode root, String field) {
         return root.hasNonNull(field) ? Path.of(root.get(field).asText()).toAbsolutePath().normalize() : null;
@@ -534,8 +709,8 @@ public final class StudentWorkflowContext implements WorkflowContext {
     /**
      * Comprueba que una ruta apunte a un archivo regular, existente y legible.
      *
-     * @param path ruta que se comprobará
-     * @return la misma ruta si es utilizable o {@code null} en caso contrario
+     * @param path ruta que se comprobará; puede ser {@code null}
+     * @return la misma ruta si apunta a un archivo regular legible, o {@code null} si no está disponible
      */
     private static Path usable(Path path) {
         return path != null && Files.isRegularFile(path) && Files.isReadable(path) ? path : null;

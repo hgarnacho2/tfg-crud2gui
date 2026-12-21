@@ -34,7 +34,7 @@ Algunos nodos de JavaParser utilizados en este modulo son:
 | `CompilationUnit` | Unidad de compilacion de un fichero, con su paquete, imports y tipos. |
 | `ClassOrInterfaceDeclaration` | Declaracion de una clase o interfaz. |
 | `FieldDeclaration` / `VariableDeclarator` | Declaracion de atributos y cada variable declarada en ella. |
-| `MethodDeclaration` / `ConstructorDeclaration` | Metodo o constructor, con sus parametros y cuerpo cuando existe. |
+| `MethodDeclaration` / `ConstructorDeclaration` | Metodo o constructor, con sus parametros; para metodos, tambien registra llamadas directas de alta/baja sobre atributos de coleccion, sin conservar el cuerpo. |
 | `EnumDeclaration` / `RecordDeclaration` | Declaracion de un enum o un record. |
 
 `Node` es la clase base de los nodos. Las interfaces `NodeWithAnnotations`, `NodeWithJavadoc`
