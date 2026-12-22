@@ -26,6 +26,16 @@ if [[ -n "$description" ]]; then
 fi
 
 cd "$module_dir"
-mvn clean install
+project_root=$(cd ../.. && pwd)
+mkdir -p "$project_root/log"
+finish() {
+    local status=$?
+    if (( status == 0 )); then
+        printf '\n\033[1;32m[OK] Instalación del módulo statement-text-extractor finalizada. Resultado guardado en: log/install-statement-text-extractor.log\033[0m\n'
+    else
+        printf '\n\033[1;31m[KO] Instalación del módulo statement-text-extractor fallida (código %d). Revisa el resultado en: log/install-statement-text-extractor.log\033[0m\n' "$status"
+    fi
+}
+trap finish EXIT
+mvn clean install 2>&1 | tee "$project_root/log/install-statement-text-extractor.log"
 
-printf '\n%s[%s]%s\n' "$header" "Instalación completada con éxito" "$reset"

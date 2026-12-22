@@ -76,7 +76,7 @@ public class CrudSection extends Section {
                 ? "El informe vigente permite continuar con este modelo."
                 : "Vuelve a validar el modelo y confirma que los ficheros de código Java no han cambiado.");
         ModelJsonSelection model = new ModelJsonSelection("crud-model", "Modelo validado",
-                "JSON validado extraído de los fic Java.",
+                "JSON validado extraído de los ficheros de código Java.",
                 selected -> {
                     if (workflow != null) {
                         Path validatedModel = workflow.getSelectedJavaModel();

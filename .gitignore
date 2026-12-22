@@ -2,6 +2,7 @@
 .env.private
 /dist/
 /target/
+/log/
 
 /data/*
 !/data/1-statement/

@@ -10,6 +10,16 @@ fi
 
 printf '\n%s[%s]%s\n' "$header" "Ejecutando los tests del módulo model" "$reset"
 cd "$(dirname "$0")/.."
-mvn test
+project_root=$(cd ../.. && pwd)
+mkdir -p "$project_root/log"
+finish() {
+    local status=$?
+    if (( status == 0 )); then
+        printf '\n\033[1;32m[OK] Tests del módulo model finalizados. Resultado guardado en: log/test-model.log\033[0m\n'
+    else
+        printf '\n\033[1;31m[KO] Tests del módulo model fallidos (código %d). Revisa el resultado en: log/test-model.log\033[0m\n' "$status"
+    fi
+}
+trap finish EXIT
+mvn test 2>&1 | tee "$project_root/log/test-model.log"
 
-printf '%s[%s]%s\n' "$header" "Tests de model completados con éxito" "$reset"

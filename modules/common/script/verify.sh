@@ -14,7 +14,16 @@ printf '\n%s[%s]%s\n' "$header" "Verificando common" "$reset"
 cd "$(dirname "$0")/.."
 
 echo "Verificando el módulo Maven common..."
-mvn clean verify
+project_root=$(cd ../.. && pwd)
+mkdir -p "$project_root/log"
+finish() {
+    local status=$?
+    if (( status == 0 )); then
+        printf '\n\033[1;32m[OK] Verificación del módulo common finalizada. Resultado guardado en: log/verify-common.log\033[0m\n'
+    else
+        printf '\n\033[1;31m[KO] Verificación del módulo common fallida (código %d). Revisa el resultado en: log/verify-common.log\033[0m\n' "$status"
+    fi
+}
+trap finish EXIT
+mvn clean verify 2>&1 | tee "$project_root/log/verify-common.log"
 
-echo "Verificación completada correctamente."
-printf '\n%s[%s]%s\n' "$header" "Verificacion completada" "$reset"

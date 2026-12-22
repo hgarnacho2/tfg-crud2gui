@@ -11,6 +11,16 @@ fi
 printf '\n%s[%s]%s\n' "$header" "Ejecutando los tests del módulo statement-analyzer" "$reset"
 # Nos situamos en la raíz del módulo statement-analyzer (subiendo un nivel desde script/)
 cd "$(dirname "$0")/.."
-mvn test
+project_root=$(cd ../.. && pwd)
+mkdir -p "$project_root/log"
+finish() {
+    local status=$?
+    if (( status == 0 )); then
+        printf '\n\033[1;32m[OK] Tests del módulo statement-analyzer finalizados. Resultado guardado en: log/test-statement-analyzer.log\033[0m\n'
+    else
+        printf '\n\033[1;31m[KO] Tests del módulo statement-analyzer fallidos (código %d). Revisa el resultado en: log/test-statement-analyzer.log\033[0m\n' "$status"
+    fi
+}
+trap finish EXIT
+mvn test 2>&1 | tee "$project_root/log/test-statement-analyzer.log"
 
-printf '%s[%s]%s\n' "$header" "¡Pruebas de statement-analyzer completadas con éxito!" "$reset"

@@ -3,9 +3,13 @@ set -euo pipefail
 
 header=""
 reset=""
+ok=""
+ko=""
 if [[ -t 1 && "${TERM:-}" != "dumb" && -z "${NO_COLOR:-}" ]]; then
     header=$'\033[1;35m'
     reset=$'\033[0m'
+    ok=$'\033[1;32m'
+    ko=$'\033[1;31m'
 fi
 
 # Extrae la descripcion del pom.xml
@@ -25,6 +29,15 @@ if [[ -n "$description" ]]; then
 fi
 
 cd "$module_dir"
-mvn clean install
+mkdir -p log
+finish() {
+    local status=$?
+    if (( status == 0 )); then
+        printf '\n%s[OK] Instalación finalizada. Resultado guardado en: log/install.log%s\n' "$ok" "$reset"
+    else
+        printf '\n%s[KO] Instalación fallida (código %d). Revisa el resultado en: log/install.log%s\n' "$ko" "$status" "$reset"
+    fi
+}
+trap finish EXIT
+mvn clean install 2>&1 | tee log/install.log | sed -u -n 's/^\[INFO\] Building \(.*\)$/\n>>> Módulo: \1/p'
 
-printf '\n%s[%s]%s\n' "$header" "Instalación completada con éxito" "$reset"

@@ -25,5 +25,14 @@ printf '\n%s[%s]%s\n' "$header" "Compilando e instalando el módulo model-valida
 if [[ -n "$description" ]]; then
     printf '%s%s%s\n' "$header" "$description" "$reset"
 fi
-mvn -f "$project_root/pom.xml" -pl modules/model-validator -am clean install
-printf '\n%s[%s]%s\n' "$header" "Instalación completada con éxito" "$reset"
+mkdir -p "$project_root/log"
+finish() {
+    local status=$?
+    if (( status == 0 )); then
+        printf '\n\033[1;32m[OK] Instalación del módulo model-validator finalizada. Resultado guardado en: log/install-model-validator.log\033[0m\n'
+    else
+        printf '\n\033[1;31m[KO] Instalación del módulo model-validator fallida (código %d). Revisa el resultado en: log/install-model-validator.log\033[0m\n' "$status"
+    fi
+}
+trap finish EXIT
+mvn -f "$project_root/pom.xml" -pl modules/model-validator -am clean install 2>&1 | tee "$project_root/log/install-model-validator.log"

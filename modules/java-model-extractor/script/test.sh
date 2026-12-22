@@ -13,6 +13,15 @@ printf '\n%s[%s]%s\n' "$header" "Ejecutando los tests de java-model-extractor" "
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 project_root=$(cd -- "$script_dir/../../.." && pwd)
 
-mvn -f "$project_root/pom.xml" -pl modules/java-model-extractor -am test
+mkdir -p "$project_root/log"
+finish() {
+    local status=$?
+    if (( status == 0 )); then
+        printf '\n\033[1;32m[OK] Tests del módulo java-model-extractor finalizados. Resultado guardado en: log/test-java-model-extractor.log\033[0m\n'
+    else
+        printf '\n\033[1;31m[KO] Tests del módulo java-model-extractor fallidos (código %d). Revisa el resultado en: log/test-java-model-extractor.log\033[0m\n' "$status"
+    fi
+}
+trap finish EXIT
+mvn -f "$project_root/pom.xml" -pl modules/java-model-extractor -am test 2>&1 | tee "$project_root/log/test-java-model-extractor.log"
 
-printf '\n%s[%s]%s\n' "$header" "Tests de java-model-extractor completados con éxito" "$reset"
