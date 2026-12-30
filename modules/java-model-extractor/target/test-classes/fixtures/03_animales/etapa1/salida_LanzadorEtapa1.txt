@@ -1,6 +1,0 @@
-Nombre: Refugio Huellas del Sur
-Email: refugio.huellas@correo.es
-Nombre: Protectora Amigos Peludos
-Email: amigospeludos@mimail.com
-Nombre: Asociación Segunda Oportunidad
-Email: segundaoportunidad@otromail.com

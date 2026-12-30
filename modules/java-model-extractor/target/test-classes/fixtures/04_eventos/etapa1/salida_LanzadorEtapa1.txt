@@ -1,6 +1,0 @@
-Nombre: Sergio Navarro Bel
-Email: sergionavarro@correo.es
-Nombre: Carmen Lozano Rey
-Email: carmenlozano@mimail.com
-Nombre: Inés Vidal Mora
-Email: inesvidal@otromail.com
