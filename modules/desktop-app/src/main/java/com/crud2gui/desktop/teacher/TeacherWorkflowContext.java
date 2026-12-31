@@ -164,6 +164,46 @@ public final class TeacherWorkflowContext implements WorkflowContext {
         return usable(statementPdf);
     }
 
+    /** @return PDF registrado para mostrar su referencia, aunque no esté disponible */
+    public Path getRecordedStatementPdf() {
+        return statementPdf;
+    }
+
+    /** @return texto extraído registrado, sin comprobar su disponibilidad */
+    public Path getRecordedExtractedText() {
+        return extractedText;
+    }
+
+    /** @return texto filtrado registrado, sin comprobar su disponibilidad */
+    public Path getRecordedFilteredText() {
+        return filteredText;
+    }
+
+    /** @return modelo inferido registrado, sin comprobar su disponibilidad */
+    public Path getRecordedGeneratedStatementModel() {
+        return generatedStatementModel;
+    }
+
+    /** @return modelo confirmado registrado, sin comprobar su disponibilidad */
+    public Path getRecordedConfirmedStatementModel() {
+        return confirmedStatementModel;
+    }
+
+    /** @return modelo generado del código registrado, sin comprobar su disponibilidad */
+    public Path getRecordedCodeModel() {
+        return codeModel;
+    }
+
+    /** @return carpeta Java registrada, sin comprobar su disponibilidad */
+    public Path getRecordedCodeFolder() {
+        return codeSourceFolder;
+    }
+
+    /** @return informe registrado, sin comprobar su disponibilidad */
+    public Path getRecordedValidationReport() {
+        return validationReport;
+    }
+
     /**
      * Devuelve la ruta del prompt seleccionado, incluso si el archivo ya no existe.
      *
@@ -479,6 +519,17 @@ public final class TeacherWorkflowContext implements WorkflowContext {
      * @param path archivo JSON generado
      */
     public void recordGeneratedStatementModel(Path path) {
+        recordStatementModel(path, false);
+    }
+
+    /**
+     * Registra una generacion correcta y la huella del prompt realmente utilizado.
+     * No actualiza las referencias de otros archivos ni oculta cambios posteriores del prompt.
+     *
+     * @throws IOException si no puede comprobarse el prompt actual
+     */
+    public void recordGeneratedStatementModel(Path path, Path prompt, String promptHash) throws IOException {
+        fileHashes.recordGenerationInput(prompt, promptHash);
         recordStatementModel(path, false);
     }
 

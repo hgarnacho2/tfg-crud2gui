@@ -66,10 +66,10 @@ public final class TeacherContextSection extends Section {
     public void refresh() {
         stages.clear();
         VBox statement = lane("MODELO DE REFERENCIA", "Modelo de datos válido para la validación");
-        addStage(statement, "statement-pdf", "Enunciado original", "PDF", workflow.getStatementPdf(),
+        addStage(statement, "statement-pdf", "Enunciado original", "PDF", workflow.getRecordedStatementPdf(),
             "Todavía no se ha seleccionado un PDF.");
-        Path extractedText = workflow.getExtractedText();
-        Path filteredText = workflow.getFilteredText();
+        Path extractedText = workflow.getRecordedExtractedText();
+        Path filteredText = workflow.getRecordedFilteredText();
         Path selectedText = workflow.getSelectedStatementText();
         boolean manualText = workflow.isStatementTextManual() && selectedText != null;
         VBox extracted = stage("statement-extracted", "Texto del enunciado", "TXT", extractedText,
@@ -87,7 +87,6 @@ public final class TeacherContextSection extends Section {
         if (displayedText != null) {
             addStageBadge(filtered, "statement-filtered", manualFiltered ? "SELECCIONADO" : "GENERADO",
                 displayedText);
-            addUnavailableNotice(filtered, displayedText);
         }
         if (manualFiltered && filteredText != null && !filteredText.equals(selectedText)) {
             filtered.getChildren().add(UiComponents.contextSecondaryFile(
@@ -96,28 +95,28 @@ public final class TeacherContextSection extends Section {
         }
         statement.getChildren().add(filtered);
         VBox inferredModel = stage("statement-model", "Modelo inferido del enunciado", "JSON",
-            workflow.getGeneratedStatementModel(), "Todavía no se ha generado el modelo.", null);
-        if (workflow.getGeneratedStatementModel() != null) {
+            workflow.getRecordedGeneratedStatementModel(), "Todavía no se ha generado el modelo.", null);
+        if (workflow.getRecordedGeneratedStatementModel() != null) {
             addStageBadge(inferredModel, "statement-model",
                 !workflow.isStatementModelOriginKnown() ? "ORIGEN DESCONOCIDO"
                     : workflow.isStatementModelLocal() ? "SELECCIONADO" : "GENERADO",
-                workflow.getGeneratedStatementModel());
+                workflow.getRecordedGeneratedStatementModel());
         }
         inferredModel.getChildren().add(promptInput(workflow.getSelectedPromptFile()));
         statement.getChildren().add(inferredModel);
         statement.getChildren().add(modelStage("statement-refined-model", "Modelo revisado del enunciado",
-            "Modelo del enunciado seleccionado", workflow.getSuggestedInferredModel(),
+            "Modelo del enunciado seleccionado", workflow.getRecordedConfirmedStatementModel(),
             workflow.getSelectedInferredModel(), workflow.isInferredModelManual(),
             "Todavía no se ha confirmado ni seleccionado un modelo."));
 
         VBox code = lane("CÓDIGO FUENTE", "Fuentes Java y modelo generado");
-        addStage(code, "code-folder", "Clases de código Java", "CARPETA", workflow.getSelectedCodeFolder(),
+        addStage(code, "code-folder", "Clases de código Java", "CARPETA", workflow.getRecordedCodeFolder(),
             "Todavía no se ha seleccionado una carpeta.");
         code.getChildren().add(modelStage("code-model", "Modelo obtenido del código", "Modelo de código seleccionado",
-            workflow.getSuggestedJavaModel(), workflow.getSelectedJavaModel(), workflow.isJavaModelManual(),
+            workflow.getRecordedCodeModel(), workflow.getSelectedJavaModel(), workflow.isJavaModelManual(),
             "Todavía no se ha generado ni seleccionado un modelo."));
 
-        Path validationReport = workflow.getValidationReport();
+        Path validationReport = workflow.getRecordedValidationReport();
         VBox validation = stage("validation-report", "Validación de modelos", "INFORME JSON",
             validationReport, "Todavía no se ha generado el informe.", null);
         if (validationReport != null) {
@@ -179,9 +178,12 @@ public final class TeacherContextSection extends Section {
 
     private VBox validationInputs() {
         VBox inputs = new VBox(6,
-            validationInput("MODELO OBTENIDO DEL CODIGO", "code", workflow.getSelectedJavaModel(),
+            validationInput("MODELO OBTENIDO DEL CODIGO", "code",
+                workflow.isJavaModelManual() ? workflow.getSelectedJavaModel() : workflow.getRecordedCodeModel(),
                 workflow.isJavaModelManual()),
-            validationInput("MODELO INFERIDO DEL ENUNCIADO", "statement", workflow.getSelectedInferredModel(),
+            validationInput("MODELO INFERIDO DEL ENUNCIADO", "statement",
+                workflow.isInferredModelManual() ? workflow.getSelectedInferredModel()
+                    : workflow.getRecordedConfirmedStatementModel(),
                 workflow.isInferredModelManual()));
         inputs.getStyleClass().add("workflow-context-validation-inputs");
         return inputs;
@@ -199,6 +201,11 @@ public final class TeacherContextSection extends Section {
         HBox row = new HBox(8, badge, fileName, UiComponents.revealFileButton(
             "teacher-context-model-prompt-reveal", prompt));
         addInputHashBadges(row, "model-prompt", prompt);
+        if (prompt != null && (!Files.isRegularFile(prompt) || !Files.isReadable(prompt))) {
+            Label unavailable = UiComponents.contextUnavailableLabel();
+            unavailable.setId("teacher-context-model-prompt-unavailable");
+            row.getChildren().add(unavailable);
+        }
         row.setAlignment(Pos.CENTER_LEFT);
         return row;
     }
@@ -242,6 +249,8 @@ public final class TeacherContextSection extends Section {
 
     private void addStageBadge(VBox stage, String id, String text, Path file) {
         HBox header = (HBox) stage.getChildren().get(0);
+        Node unavailable = header.lookup("#teacher-context-stage-" + id + "-unavailable");
+        header.getChildren().remove(unavailable);
         header.getChildren().add(UiComponents.contextOriginBadge("teacher-context-stage-" + id + "-origin", text));
         String hash = workflow.getFileHash(file);
         if (hash != null) {
@@ -252,6 +261,9 @@ public final class TeacherContextSection extends Section {
             header.getChildren().add(UiComponents.contextFileChangedBadge(
                 "teacher-context-stage-" + id + "-changed"));
         }
+        if (unavailable != null) {
+            header.getChildren().add(unavailable);
+        }
     }
 
     private VBox modelStage(String id, String generatedTitle, String selectedTitle, Path generated, Path selected,
@@ -261,7 +273,6 @@ public final class TeacherContextSection extends Section {
         VBox result = stage(id, selectedManually ? selectedTitle : generatedTitle, "JSON", displayed, emptyMessage, null);
         if (displayed != null) {
             addStageBadge(result, id, selectedManually ? "SELECCIONADO" : "GENERADO", displayed);
-            addUnavailableNotice(result, displayed);
         }
         if (selectedManually && generated != null && !generated.equals(selected)) {
             result.getChildren().add(UiComponents.contextSecondaryFile(
@@ -269,12 +280,6 @@ public final class TeacherContextSection extends Section {
                 workflow.getFileHash(generated), workflow.isFileChanged(generated)));
         }
         return result;
-    }
-
-    private void addUnavailableNotice(VBox stage, Path file) {
-        if (!Files.isRegularFile(file) || !Files.isReadable(file)) {
-            stage.getChildren().add(UiComponents.contextUnavailableLabel());
-        }
     }
 
     private void addStage(VBox lane, String id, String title, String type, Path file, String emptyMessage) {
@@ -319,6 +324,11 @@ public final class TeacherContextSection extends Section {
         block.getStyleClass().add("workflow-context-stage");
         if (file == null) {
             block.getStyleClass().add("workflow-context-stage-pending");
+        } else if (!("CARPETA".equals(type) ? Files.isDirectory(file) : Files.isRegularFile(file))
+                || !Files.isReadable(file)) {
+            Label unavailable = UiComponents.contextUnavailableLabel();
+            unavailable.setId("teacher-context-stage-" + id + "-unavailable");
+            header.getChildren().add(unavailable);
         }
         if (details != null) {
             Label detail = new Label(details);

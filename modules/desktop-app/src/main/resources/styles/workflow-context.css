@@ -228,8 +228,12 @@
 }
 
 .workflow-context-unavailable {
+    -fx-padding: 3px 6px;
+    -fx-background-color: #fde8e7;
+    -fx-background-radius: 3px;
     -fx-text-fill: #a33a32;
-    -fx-font-size: 12px;
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
 }
 
 .workflow-context-input-code {

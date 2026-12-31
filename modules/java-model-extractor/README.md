@@ -123,6 +123,32 @@ de `public String getNombre()` obtiene la firma y si tiene cuerpo, pero no ejecu
 La [memoria del proyecto](../../doc/PFG-CRUD2GUI-Memoria.md#721-localización-lectura-e-indexación-de-los-tipos)
 incluye el ejemplo completo de `Persona` y una representacion simplificada de su AST.
 
+## Multiplicidad conservadora de relaciones
+
+El extractor no demuestra que una referencia sea no nula durante todo el ciclo de vida
+del objeto. Por ello, infiere la multiplicidad en el extremo destino con estas reglas:
+
+| Atributo | Multiplicidad extraída |
+| --- | --- |
+| Referencia individual a un tipo del proyecto, incluidos enumerados | `0..1` |
+| `Optional` de un tipo del proyecto | `0..1` |
+| Array o colección reconocida con elementos del proyecto | `0..*` |
+
+Recibir o asignar una referencia en un constructor no implica multiplicidad `1`: el
+parámetro puede ser `null`, otro constructor puede dejar el atributo sin inicializar o
+un setter puede aceptar `null` posteriormente. Tampoco se utiliza una inicialización
+con `new`, una composición ni una comprobación `Objects.requireNonNull` aislada para
+afirmar obligatoriedad. No se realiza un análisis completo de nulabilidad.
+
+Esta decisión es conservadora: `0..1` no demuestra que la implementación admita realmente
+`null`, sino que el extractor no garantiza su ausencia. Se mantienen las evidencias
+de creación, asignación e inicialización para clasificar la relación; solo se elimina
+la antigua inferencia de `1` por asignación desde un parámetro de constructor.
+La herencia y la realización siguen sin multiplicidad.
+
+Los modelos JSON ya guardados no se modifican. Vuelve a extraer el modelo y a validarlo
+para aplicar este criterio; los diagramas muestran la multiplicidad almacenada en el JSON.
+
 ## Deteccion de la clase gestora
 
 El recurso `src/main/resources/manager-analysis.json` configura la heuristica que puntua y ordena

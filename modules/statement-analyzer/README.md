@@ -16,6 +16,31 @@ El visor utiliza `expectedManagerId` para resaltar la gestora y organizar el dia
 Tras actualizar el prompt, vuelve a seleccionarlo y genera de nuevo el modelo:
 los JSON anteriores no se modifican automaticamente.
 
+## Multiplicidad desde el enunciado
+
+El [prompt de referencia v7](src/test/resources/prompts/prompt-v7.txt) y su
+[copia para el escritorio](../../data/4-prompt/prompt-v7.txt) usan un criterio conservador:
+
+* Para una referencia individual, `0..1` por defecto. Solo se pide `1` cuando el
+  enunciado impone inequívocamente su obligatoriedad, por ejemplo, «todo socio debe
+  tener una ficha».
+* Para arrays y colecciones, `0..*` por defecto. Otros mínimos o límites requieren
+  una exigencia expresa del enunciado.
+* Ni la composición, ni recibir el objeto en un constructor, ni una inicialización
+  de ejemplo bastan para exigir un mínimo de uno. El parámetro puede ser `null`;
+  la existencia de un setter tampoco decide la obligatoriedad.
+* La multiplicidad `0..1` no convierte la clase o el atributo en elementos
+  `optional`: ese campo indica si el elemento forma parte opcional del contrato.
+
+Es una regla del prompt, no un posprocesado que rebaje automáticamente las
+multiplicidades devueltas por el LLM. La salida debe revisarse, especialmente si
+el texto sí exige una referencia obligatoria. Los prompts históricos se conservan
+sin cambios para reproducir análisis anteriores.
+
+Vuelve a seleccionar el prompt v7 actualizado y genera de nuevo el modelo esperado,
+o revisa manualmente el existente. Los JSON ya guardados no se reescriben y el
+extractor de Java aplica su propia inferencia conservadora, sin conocer el enunciado.
+
 ## Estructura
 
 | Clase | Papel |

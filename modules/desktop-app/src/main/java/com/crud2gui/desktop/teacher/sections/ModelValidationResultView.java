@@ -8,6 +8,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.TitledPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
 import java.nio.file.Path;
@@ -372,7 +373,7 @@ final class ModelValidationResultView extends VBox {
                 List.of("model-validation-severity", "model-validation-severity-warning",
                         "model-validation-relation-status-badge"));
         state.setWrapText(true);
-        state.setMaxWidth(250);
+        state.setMaxWidth(Region.USE_PREF_SIZE);
         return state;
     }
 
@@ -613,15 +614,15 @@ final class ModelValidationResultView extends VBox {
                 String severity = finding.path("severity").asText("INFO").toLowerCase();
                 Label badge = UiComponents.label(finding.path("severity").asText(),
                         List.of("model-validation-severity", "model-validation-severity-" + severity));
-                Label path = UiComponents.label(finding.path("path").asText(),
+                badge.setMinWidth(Region.USE_PREF_SIZE);
+                Label path = UiComponents.label(findingTitle(finding),
                         List.of("model-validation-finding-path"));
                 Label code = UiComponents.label(finding.path("code").asText(),
                         List.of("model-validation-finding-code"));
-                Label message = UiComponents.label(finding.path("message").asText(),
-                        List.of("model-validation-finding-message"));
                 path.setWrapText(true);
-                message.setWrapText(true);
-                VBox detail = UiComponents.vBox(List.of("model-validation-finding-detail"), path, code, message);
+                VBox detail = UiComponents.vBox(List.of("model-validation-finding-detail"),
+                        path, code, findingMessage(finding));
+                detail.setMinWidth(0);
                 HBox.setHgrow(detail, Priority.ALWAYS);
                 rows.getChildren().add(UiComponents.hBox(List.of("model-validation-finding"), badge, detail));
             }
@@ -630,6 +631,62 @@ final class ModelValidationResultView extends VBox {
                 findings.isArray() && !findings.isEmpty());
         pane.setId("model-validation-findings");
         return pane;
+    }
+
+    private static String findingTitle(JsonNode finding) {
+        String path = finding.path("path").asText();
+        if (!finding.path("code").asText().equals("MISSING_COLLECTION_OPERATION")) {
+            return path;
+        }
+        int operationSeparator = path.lastIndexOf('.');
+        if (operationSeparator <= 0) {
+            return path;
+        }
+        String collection = path.substring(0, operationSeparator);
+        if (!collection.contains(".")) {
+            return path;
+        }
+        return switch (path.substring(operationSeparator + 1)) {
+            case "add" -> collection + ": falta un método compatible con el CRUD para añadir elementos";
+            case "remove" -> collection + ": falta un método de eliminación compatible con el CRUD";
+            default -> path;
+        };
+    }
+
+    private static Node findingMessage(JsonNode finding) {
+        String text = finding.path("message").asText();
+        String examplePrefix = "Ejemplo: ";
+        if (!finding.path("code").asText().equals("MISSING_COLLECTION_OPERATION")
+                || text.lines().noneMatch(line -> line.startsWith(examplePrefix)
+                        && !line.substring(examplePrefix.length()).isBlank())) {
+            return findingMessageText(text);
+        }
+
+        VBox content = new VBox(4);
+        content.getStyleClass().add("model-validation-finding-message-group");
+        for (String line : text.split("\\R", -1)) {
+            if (line.isBlank()) continue;
+            if (line.startsWith(examplePrefix) && !line.substring(examplePrefix.length()).isBlank()) {
+                content.getChildren().add(findingMessageText("Ejemplo:"));
+                Label example = UiComponents.label(line.substring(examplePrefix.length()),
+                        List.of("model-validation-finding-example"));
+                example.setWrapText(true);
+                example.setMinWidth(0);
+                example.setMaxWidth(Region.USE_PREF_SIZE);
+                example.setMinHeight(Region.USE_PREF_SIZE);
+                content.getChildren().add(example);
+            } else {
+                content.getChildren().add(findingMessageText(line));
+            }
+        }
+        return content;
+    }
+
+    private static Label findingMessageText(String text) {
+        Label message = UiComponents.label(text, List.of("model-validation-finding-message"));
+        message.setWrapText(true);
+        message.setMinHeight(Region.USE_PREF_SIZE);
+        return message;
     }
 
     /**

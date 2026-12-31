@@ -243,6 +243,15 @@
     -fx-font-size: 12px;
 }
 
+.model-validation-finding-example {
+    -fx-font-family: Consolas, monospace;
+    -fx-font-size: 13px;
+    -fx-padding: 6px 8px;
+    -fx-background-color: #e7f1f5;
+    -fx-background-radius: 4px;
+    -fx-text-fill: #344a42;
+}
+
 .model-validation-details {
     -fx-font-size: 14px;
     -fx-border-color: #d8e3de;

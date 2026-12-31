@@ -28,6 +28,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.File;
 import java.time.Duration;
@@ -554,8 +556,9 @@ class ModelFromStatementSectionTest {
         });
     }
 
-    @Test
-    void generatesAndPersistsJsonBeforeEnablingDiagramStep() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"\n", "\r\n"})
+    void generatesAndPersistsJsonBeforeEnablingDiagramStep(String lineSeparator) throws Exception {
         Path textFile = directory.resolve("texto-enunciado_practica_23-filtrado.txt");
         Path promptFile = directory.resolve("prompt-modelo.txt");
         Path initialOutputDirectory = directory.resolve("output-inicial");
@@ -564,13 +567,21 @@ class ModelFromStatementSectionTest {
         Files.createDirectories(reviewedOutputDirectory);
         AtomicReference<Path> selectedOutputFolder = new AtomicReference<>(selectedOutputDirectory);
         Files.writeString(textFile, "Texto del enunciado para el modelo.");
-        Files.writeString(promptFile, "Instrucciones para inferir clases.");
+        Files.writeString(promptFile, "Prompt anterior.");
+        Path workflowState = directory.resolve("generation-workflow.json");
+        TeacherWorkflowContext initialWorkflow = new TeacherWorkflowContext(workflowState);
+        initialWorkflow.selectPromptFile(promptFile);
+        String selectedPrompt = "Instrucciones para inferir clases." + lineSeparator
+                + "Conserva los atributos." + lineSeparator;
+        Files.writeString(promptFile, selectedPrompt);
+        TeacherWorkflowContext workflow = new TeacherWorkflowContext(workflowState);
+        assertTrue(workflow.isFileChanged(promptFile));
         FakeProvider provider = new FakeProvider("fake",
             List.of(new ModelInfo("gemini-3.5-flash-lite", "Gemini 3.5 Flash Lite")));
 
         ModelFromStatementSection section = onFx(() -> new ModelFromStatementSection(
             owner -> textFile.toFile(), owner -> promptFile.toFile(),
-            (owner, current) -> selectedOutputFolder.get().toFile(), List.of(provider), initialOutputDirectory));
+            (owner, current) -> selectedOutputFolder.get().toFile(), List.of(provider), initialOutputDirectory, workflow));
         onFx(() -> {
             ((Button) section.lookup("#model-statement-select-text")).fire();
             ((Button) section.lookup("#model-statement-select-prompt")).fire();
@@ -603,6 +614,11 @@ class ModelFromStatementSectionTest {
         Label generationStatus = onFx(() -> (Label) section.lookup("#model-statement-generation-status"));
         awaitStatus(generationStatus, "Análisis completado");
         onFx(() -> {
+            assertEquals(ModelFromStatementSection.includeProjectModelSchema(selectedPrompt), provider.prompt.get());
+            assertFalse(workflow.isFileChanged(promptFile));
+            assertEquals(com.crud2gui.desktop.workflow.WorkflowFileHashes.calculate(promptFile),
+                    workflow.getFileHash(promptFile));
+            assertFalse(new TeacherWorkflowContext(workflowState).isFileChanged(promptFile));
             StackPane result = (StackPane) section.lookup("#model-statement-generated-json");
             Label outputName = (Label) section.lookup("#model-statement-output-filename");
             Label outputDirectory = (Label) section.lookup("#model-statement-output-folder");

@@ -65,7 +65,7 @@ class StatementAnalyzerTest {
         }
         assertTrue(prompt.contains("registra una firma por cada combinación distinta de nombre y tipos de parámetros"));
         assertTrue(prompt.contains("Si el destino es un enumerado, usa siempre ASSOCIATION y no avises AMBIGUO"));
-        assertTrue(prompt.contains("Un setter indica mutabilidad, no opcionalidad."));
+        assertTrue(prompt.contains("para una referencia individual usa \"0..1\" por defecto."));
         assertTrue(prompt.contains("{{PROJECT_MODEL_JSON_SCHEMA}}"));
         String example = """
             {"schemaVersion":"1.0","expectedManagerId":"Clase","types":[{"id":"Clase"}]}

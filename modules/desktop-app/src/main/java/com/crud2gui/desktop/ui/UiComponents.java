@@ -182,12 +182,13 @@ public final class UiComponents {
      * @return etiqueta con una indicación y un tooltip para recuperar o sustituir el archivo
      */
     public static Label contextUnavailableLabel() {
-        Label label = new Label("Archivo no disponible");
+        Label label = new Label("NO SE HA PODIDO CARGAR");
         label.getStyleClass().add("workflow-context-unavailable");
-        Tooltip tooltip = new Tooltip("El archivo ya no existe o no se puede leer. "
-                + "Recupera el archivo o selecciona otro.");
+        Tooltip tooltip = new Tooltip("El archivo o la carpeta registrados ya no existen, no se pueden leer "
+                + "o no tienen el tipo esperado. Recupera el archivo o selecciona otro.");
         tooltip.setStyle("-fx-font-size: 12px;");
         label.setTooltip(tooltip);
+        label.setAccessibleText(label.getText() + ". " + tooltip.getText());
         return label;
     }
 
@@ -219,6 +220,11 @@ public final class UiComponents {
             row.getChildren().add(contextFileChangedBadge(id + "-changed"));
         }
         row.getChildren().add(revealFileButton(id + "-reveal", file));
+        if (!Files.isRegularFile(file) || !Files.isReadable(file)) {
+            Label unavailable = contextUnavailableLabel();
+            unavailable.setId(id + "-unavailable");
+            row.getChildren().add(unavailable);
+        }
         row.setAlignment(Pos.CENTER_LEFT);
         Label path = new Label(file.toAbsolutePath().normalize().getParent().toString());
         path.setId(id + "-path");

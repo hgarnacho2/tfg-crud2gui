@@ -298,6 +298,48 @@ class TeacherWorkflowContextTest {
     }
 
     @Test
+    void successfulGenerationUpdatesThePromptHashAndClearsItsChangedState() throws Exception {
+        Path state = directory.resolve("prompt-generation.json");
+        Path prompt = Files.writeString(directory.resolve("prompt.txt"), "original");
+        Path model = Files.writeString(directory.resolve("model.json"), "{}");
+        TeacherWorkflowContext context = new TeacherWorkflowContext(state);
+        context.selectPromptFile(prompt);
+        String originalHash = context.getFileHash(prompt);
+        Files.writeString(prompt, "nuevo");
+        context = new TeacherWorkflowContext(state);
+        assertTrue(context.isFileChanged(prompt));
+        context.selectStatementText(Files.writeString(directory.resolve("otro.txt"), "otro enunciado"));
+        assertEquals(originalHash, context.getFileHash(prompt));
+
+        context.recordGeneratedStatementModel(model, prompt, WorkflowFileHashes.calculateUtf8("nuevo"));
+
+        assertEquals(WorkflowFileHashes.calculate(prompt), context.getFileHash(prompt));
+        assertFalse(context.isFileChanged(prompt));
+        TeacherWorkflowContext restored = new TeacherWorkflowContext(state);
+        assertFalse(restored.isFileChanged(prompt));
+        assertEquals(context.getFileHash(prompt), restored.getFileHash(prompt));
+        Files.writeString(prompt, "modificado otra vez");
+        assertTrue(new TeacherWorkflowContext(state).isFileChanged(prompt));
+    }
+
+    @Test
+    void generationDoesNotHidePromptEditsMadeAfterItsContentWasLoaded() throws Exception {
+        Path state = directory.resolve("prompt-edited-during-generation.json");
+        Path prompt = Files.writeString(directory.resolve("prompt.txt"), "contenido utilizado");
+        Path model = Files.writeString(directory.resolve("model.json"), "{}");
+        TeacherWorkflowContext context = new TeacherWorkflowContext(state);
+        context.selectPromptFile(prompt);
+        String usedHash = WorkflowFileHashes.calculateUtf8("contenido utilizado");
+        Files.writeString(prompt, "edicion posterior");
+
+        context.recordGeneratedStatementModel(model, prompt, usedHash);
+
+        assertEquals(usedHash, context.getFileHash(prompt));
+        assertTrue(context.isFileChanged(prompt));
+        assertTrue(new TeacherWorkflowContext(state).isFileChanged(prompt));
+    }
+
+    @Test
     void persistsTheInitialFileHashWithoutRecalculatingItOnLaterChanges() throws Exception {
         Path stateFile = directory.resolve("workflow.json");
         Path pdf = Files.writeString(directory.resolve("statement.pdf"), "abc");

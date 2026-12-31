@@ -8,6 +8,7 @@ import com.crud2gui.desktop.ui.UiComponents;
 import com.crud2gui.desktop.ui.Section;
 import com.crud2gui.desktop.ui.FileDialogs;
 import com.crud2gui.desktop.teacher.TeacherWorkflowContext;
+import com.crud2gui.desktop.workflow.WorkflowFileHashes;
 import com.crud2gui.model.ModelIO;
 import com.crud2gui.model.ProjectModel;
 import com.crud2gui.model.ProjectModelSchema;
@@ -131,6 +132,8 @@ public final class ModelFromStatementSection extends Section {
     private JsonEditorViewer generatedModelViewer;
     private JsonEditorViewer modelEditor;
     private Path generatedModelPath;
+    // TextArea normaliza CRLF; la generación debe conservar el contenido original del archivo.
+    private String loadedPrompt = "";
     private boolean localModelLoaded;
     private boolean generationBusy;
     private final List<Button> steps;
@@ -612,6 +615,7 @@ public final class ModelFromStatementSection extends Section {
         try {
             Path normalizedPath = path.toAbsolutePath().normalize();
             String text = Files.readString(normalizedPath, StandardCharsets.UTF_8);
+            loadedPrompt = text;
             promptText.setText(text);
             promptText.positionCaret(0);
             promptText.setVisible(true);
@@ -838,7 +842,7 @@ public final class ModelFromStatementSection extends Section {
             showStatus(generationStatus, "Selecciona un cliente y un modelo LLM antes de iniciar el análisis.", true);
             return;
         }
-        String prompt = promptText.getText();
+        String prompt = loadedPrompt;
         String statement = statementText.getText();
         if (prompt.isBlank() || statement.isBlank()) {
             showStatus(generationStatus,
@@ -860,6 +864,8 @@ public final class ModelFromStatementSection extends Section {
         showStatus(generationStatus, "Analizando enunciado con " + provider.id()
                 + " (" + model.id() + ")...", false);
         ModelClient client = selectedClient;
+        Path usedPrompt = workflow == null ? null : workflow.getSelectedPromptFile();
+        String usedPromptHash = WorkflowFileHashes.calculateUtf8(prompt);
         Path resultPath = outputPath(outputFolder, model.id());
         runTask(() -> {
             AnalysisResult result = new StatementAnalyzer(client)
@@ -888,7 +894,15 @@ public final class ModelFromStatementSection extends Section {
             }
             steps.get(3).pseudoClassStateChanged(COMPLETED, true);
             if (workflow != null) {
-                workflow.recordGeneratedStatementModel(result.outputPath());
+                try {
+                    workflow.recordGeneratedStatementModel(result.outputPath(), usedPrompt, usedPromptHash);
+                } catch (IOException exception) {
+                    logger.error("MODEL_STATEMENT_PROMPT_HASH_ERROR | No se pudo registrar la huella del prompt.",
+                            exception);
+                    showStatus(generationStatus, "El modelo se ha guardado, pero no se pudo registrar"
+                            + " la huella del prompt: " + exception.getMessage(), true);
+                    return;
+                }
             }
             openModelEditor(result.outputPath());
         }, failure -> {

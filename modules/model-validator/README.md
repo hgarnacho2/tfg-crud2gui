@@ -28,6 +28,17 @@ Las opciones disponibles son `types.classes`, `types.interfaces`, `types.enums`,
 
 El primer archivo es el modelo esperado; el segundo, el modelo de la solucion Java. Las clases del modelo extraido que contienen un metodo `main` se identifican con el hallazgo informativo `LAUNCHER_EXCLUDED` y se excluyen de la validacion de dominio y del CRUD; si tambien aparecen en el esperado, no producen un falso `MISSING_CLASS`. Se ignoran los metadatos de ejecucion; las clases y atributos de dominio no contemplados en el modelo esperado invalidan la comparacion. Las discrepancias entre `ASSOCIATION`, `AGGREGATION` y `COMPOSITION` se reportan como decisiones pendientes (`PENDING_CONFIRMATION`), no como errores estructurales. Otros desacuerdos de tipo de relacion, como herencia frente a asociacion, siguen invalidando la comparacion. `VALID` indica que no hay incumplimientos estructurales.
 
+La inferencia de multiplicidad es conservadora: el prompt v7 usa `0..1` para referencias
+individuales salvo obligatoriedad expresa del enunciado, y el extractor Java usa `0..1`
+porque no demuestra la ausencia de `null`. Una asignación desde un parámetro de constructor
+ya no basta para extraer `1`. Arrays y colecciones reconocidas se extraen como `0..*`.
+Esto no cambia la comparación del validador: con relaciones activadas, una multiplicidad
+esperada explícita distinta de la extraída sigue generando `RELATION_MULTIPLICITY`.
+Si el esperado exige `1`, revisa tanto ese requisito como las limitaciones de inferencia
+del código; una extracción conservadora no demuestra por sí sola que el programa permita
+`null`. Para aplicar las reglas nuevas, regenera los modelos afectados y vuelve a validar;
+los informes y modelos guardados no se actualizan automáticamente.
+
 Al comprobar métodos requeridos, también se consideran los métodos heredados de superclases e interfaces cuando son accesibles desde el tipo.
 
 Los getters y setters públicos que coinciden en nombre y tipo con un atributo se reconocen como accesores implícitos y no se marcan como métodos adicionales. Un atributo privado esperado sin getter público genera una advertencia `MISSING_GETTER`.
@@ -37,7 +48,26 @@ Para cada atributo privado esperado de tipo colección, el validador requiere op
 - En `List`, `Set` y `Collection`, el método de alta acepta un elemento y el cuerpo invoca `add` sobre el atributo. En `List` también se admite `add(indice, elemento)`.
 - En `Queue` y `Deque`, el cuerpo puede invocar `add` u `offer`; para `Deque` también `addFirst`, `addLast`, `offerFirst`, `offerLast` o `push`.
 - En `Map<K,V>`, el método de alta puede aceptar `V` o `(K,V)`, y el cuerpo debe invocar `put`/`putIfAbsent` con dos argumentos sobre el atributo.
-- La baja acepta el elemento o uno de sus identificadores para colecciones, y la clave, el valor o uno de sus identificadores para `Map`. El cuerpo debe invocar directamente `remove` (también se admite `removeIf` para colecciones).
+- La baja exige un único parámetro del tipo del elemento almacenado; en `Map<K,V>` exige `V`, aunque el método utilice su clave internamente para eliminar la entrada. El cuerpo debe invocar directamente `remove` (también se admite `removeIf` para colecciones).
+
+Si falta un alta o una baja compatible para una colección, el aviso `MISSING_COLLECTION_OPERATION` separa la explicación del requisito y muestra un ejemplo con la firma, el tipo concreto del elemento y la llamada sobre el atributo afectado. El CRUD requiere recibir el elemento ya instanciado para el alta: para una colección de `Sesion`, un método `anadirSesion(String texto)` que construye la sesión internamente puede ser válido en Java, pero no satisface este contrato. Se puede conservar y añadir una sobrecarga `anadirSesion(Sesion sesion)` que modifique directamente la colección. Para la baja de colecciones distintas de `Map`, el ejemplo recibe el elemento y llama a `remove(elemento)`. Los métodos por identificador pueden conservarse como auxiliares adicionales, pero no satisfacen el requisito de baja del CRUD; ya no se infieren identificadores por nombres de atributos ni por coincidencia con sus tipos. Los métodos adicionales no invalidan el modelo y pueden aparecer como hallazgos informativos. Los avisos ampliados se incorporan a los nuevos informes; los informes ya guardados deben volver a generarse validando los modelos.
+
+En el alta y la baja de colecciones distintas de `Map`, el mensaje solo describe una relación si el
+elemento es un tipo del proyecto presente en la implementación y existe una relación extraída
+que coincida en clase origen, clase destino y atributo contenedor. En ese caso muestra esas
+clases, el atributo y la multiplicidad, y explica que el CRUD no podrá añadir o eliminar vínculos entre
+objetos mediante ese atributo, no que falte la relación estructural.
+Se muestran `0..N` y `1..N` para `0..*` (o `*`) y `1..*`, respectivamente; se conservan
+los límites finitos y, si existe la relación pero falta su multiplicidad, se indica «no
+determinada», sin asumir un mínimo obligatorio. Sin una relación de dominio coincidente
+(por ejemplo, en `List<String>`), el mensaje describe únicamente el atributo contenedor y
+el tipo de sus elementos, y explica que el CRUD no podrá añadir o eliminar elementos de ese atributo.
+Esta distinción solo afecta al texto: no cambia las reglas de validación.
+Después se explica el método público compatible, el ejemplo de código y la posibilidad de
+conservar otros métodos de alta o baja. En la baja se muestra `removeTipo(Tipo elemento)`
+con una llamada directa a `atributo.remove(elemento)`. Debe existir esa baja compatible aunque
+se ofrezcan también otras variantes por identificador.
+La vista de escritorio separa «Ejemplo:» del código y presenta este último en su insignia.
 
 La llamada debe referirse al atributo correcto y tener una aridad compatible. No se conserva el cuerpo fuente ni se demuestra que todas las rutas de ejecución muten la colección o que el argumento sea el parámetro recibido; se comprueba la presencia de la llamada directa. Los modelos Java generados con una versión anterior del extractor carecen de esta evidencia y deben regenerarse. Para colecciones no privadas, `source.warnings` puede indicar operaciones con `OPERACIONES_LISTA: Clase.atributo(add,remove)`. No se valida el estado por defecto.
 

@@ -60,8 +60,9 @@ class UiComponentsTest {
             Label hashBadge = UiComponents.contextFileHashBadge("hash", fullHash);
             assertEquals("Huella SHA-256 completa: " + fullHash, hashBadge.getAccessibleText());
             assertEquals("Huella SHA-256 completa: " + fullHash, hashBadge.getTooltip().getText());
-            assertTrue(UiComponents.contextUnavailableLabel().getTooltip().getText()
-                    .contains("no existe o no se puede leer"));
+            Label unavailable = UiComponents.contextUnavailableLabel();
+            assertEquals("NO SE HA PODIDO CARGAR", unavailable.getText());
+            assertTrue(unavailable.getTooltip().getText().contains("no se pueden leer"));
         });
     }
 

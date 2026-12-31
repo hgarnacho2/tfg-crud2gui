@@ -467,6 +467,7 @@ class TeacherModelSectionsTest {
                         var pendingBadge = (Label) kinds.getChildren().get(2);
                         assertEquals("Se confirmará al generar el CRUD", pendingBadge.getText());
                         assertTrue(pendingBadge.getStyleClass().contains("model-validation-severity-warning"));
+                        assertEquals(pendingBadge.prefWidth(-1), pendingBadge.getWidth(), 1);
                     assertEquals("ENUNCIADO", ((Label) kinds.lookup(".model-validation-relation-origin-enunciado"))
                         .getText());
                     assertEquals("Composición", ((Label) kinds.lookup(".model-validation-relation-kind-statement"))
@@ -477,6 +478,183 @@ class TeacherModelSectionsTest {
                         .getText());
                         return null;
                 });
+        }
+
+        @Test
+        void rendersCollectionExamplesAsMonospacedBadges() throws Exception {
+            String addExample = "public void anadirElemento(Sesion elemento) { sesiones.add(elemento); }";
+            String removeExample = "public boolean removeSesion(Sesion elemento) { return sesiones.remove(elemento); }";
+            String relation = "La clase Socio implementa una relación de multiplicidad 0..N con la clase Sesion,"
+                    + " mediante el atributo sesiones, que actúa como contenedor de elementos de dicha clase.";
+            String explanation = "Puedes tener otros métodos que añadan objetos a ese contenedor de otras formas,"
+                    + " pero el CRUD automático necesita que exista un método con estas características para"
+                    + " poder añadir vínculos entre objetos mediante este atributo.";
+            String removeExplanation = "Puedes tener otros métodos que eliminen objetos de ese contenedor de otras formas,"
+                    + " pero el CRUD automático necesita que exista un método con estas características para poder"
+                    + " eliminar vínculos entre objetos mediante este atributo.";
+            ObjectNode report = new ObjectMapper().createObjectNode();
+            var findings = report.putArray("findings");
+            findings.addObject().put("severity", "ERROR").put("path", "Socio.sesiones.add")
+                    .put("code", "MISSING_COLLECTION_OPERATION")
+                    .put("message", relation
+                            + "\n \t\nNo se ha encontrado un método compatible para añadir objetos a ese atributo contenedor,"
+                            + " por lo que el CRUD no podrá añadir vínculos entre objetos mediante este atributo."
+                            + "\n\nPara poder añadir vínculos entre objetos mediante este atributo,"
+                            + " debe existir un método público que reciba como"
+                            + " único parámetro un objeto de la clase Sesion y lo añada al contenedor."
+                            + "\n\nEjemplo: " + addExample + "\n" + explanation);
+            findings.addObject().put("severity", "ERROR").put("path", "Socio.sesiones.remove")
+                    .put("code", "MISSING_COLLECTION_OPERATION")
+                    .put("message", relation
+                            + "\n\nNo se ha encontrado un método compatible para eliminar objetos de ese atributo contenedor,"
+                            + " por lo que el CRUD no podrá eliminar vínculos entre objetos mediante este atributo."
+                            + "\n\nPara poder eliminar vínculos entre objetos mediante este atributo,"
+                            + " debe existir un método público de instancia que reciba como"
+                            + " único parámetro un objeto de la clase Sesion y lo elimine directamente del contenedor."
+                            + "\r\n\r\nEjemplo: " + removeExample + "\n" + removeExplanation);
+
+            onFx(() -> {
+                var view = new ModelValidationResultView(report, directory.resolve("report.json"));
+                ScrollPane scroll = new ScrollPane(view);
+                scroll.setFitToWidth(true);
+                attach(scroll);
+
+                var panel = (javafx.scene.control.TitledPane) view.lookup("#model-validation-findings");
+                var rows = (VBox) panel.getContent();
+                for (int i = 0; i < rows.getChildren().size(); i++) {
+                    var row = rows.getChildren().get(i);
+                    Label title = (Label) row.lookup(".model-validation-finding-path");
+                    assertEquals(i == 0
+                            ? "Socio.sesiones: falta un método compatible con el CRUD para añadir elementos"
+                            : "Socio.sesiones: falta un método de eliminación compatible con el CRUD",
+                            title.getText());
+                    assertEquals(i == 0 ? "Socio.sesiones.add" : "Socio.sesiones.remove",
+                            findings.get(i).path("path").asText());
+                    Label example = (Label) row.lookup(".model-validation-finding-example");
+                    assertNotNull(example);
+                    assertEquals(i == 0 ? addExample : removeExample, example.getText());
+                    assertEquals(javafx.scene.text.Font.font("Consolas").getFamily(), example.getFont().getFamily());
+                    assertNotNull(example.getBackground());
+                    assertTrue(example.getPadding().getLeft() > 0);
+                    assertEquals(example.prefWidth(-1), example.getWidth(), 1);
+                }
+                var firstMessage = (VBox) rows.getChildren().get(0).lookup(".model-validation-finding-message-group");
+                assertEquals(relation, ((Label) firstMessage.getChildren().get(0)).getText());
+                assertEquals(6, firstMessage.getChildren().size());
+                assertTrue(firstMessage.getChildren().stream()
+                        .map(Label.class::cast).noneMatch(label -> label.getText().isBlank()));
+                assertEquals("Ejemplo:", ((Label) firstMessage.getChildren().get(3)).getText());
+                assertEquals(explanation, ((Label) firstMessage.getChildren().get(5)).getText());
+                var removeMessage = (VBox) rows.getChildren().get(1).lookup(".model-validation-finding-message-group");
+                assertEquals(6, removeMessage.getChildren().size());
+                assertEquals(relation, ((Label) removeMessage.getChildren().get(0)).getText());
+                assertEquals("Ejemplo:", ((Label) removeMessage.getChildren().get(3)).getText());
+                assertEquals(removeExplanation, ((Label) removeMessage.getChildren().get(5)).getText());
+                assertTrue(removeMessage.getChildren().stream()
+                        .map(Label.class::cast).noneMatch(label -> label.getText().isBlank()));
+
+                var root = view.getScene().getRoot();
+                root.resize(520, 800);
+                root.layout();
+                for (var row : rows.getChildren()) {
+                    Label example = (Label) row.lookup(".model-validation-finding-example");
+                    var message = (VBox) row.lookup(".model-validation-finding-message-group");
+                    assertTrue(example.getWidth() < example.prefWidth(-1));
+                    assertTrue(example.getWidth() <= message.getWidth());
+                    assertTrue(example.getHeight() >= example.prefHeight(example.getWidth()) - 1,
+                            "El código debe disponer de altura para ajustarse al ancho sin recortarse");
+                }
+                return null;
+            });
+        }
+
+        @Test
+        void preservesTechnicalTitlesForOtherFindingsAndUnknownCollectionOperations() throws Exception {
+            ObjectNode report = new ObjectMapper().createObjectNode();
+            var findings = report.putArray("findings");
+            String[] paths = {"Socio.sesiones.remove", "Socio.sesiones.clear", "Socio", "Socio.add"};
+            for (int i = 0; i < paths.length; i++) {
+                findings.addObject().put("severity", "ERROR").put("path", paths[i])
+                        .put("code", i == 0 ? "OTHER_FINDING" : "MISSING_COLLECTION_OPERATION")
+                        .put("message", "Detalle del hallazgo.");
+            }
+            onFx(() -> {
+                var view = new ModelValidationResultView(report, directory.resolve("titles-report.json"));
+                var panel = (javafx.scene.control.TitledPane) view.lookup("#model-validation-findings");
+                var rows = (VBox) panel.getContent();
+                for (int i = 0; i < paths.length; i++) {
+                    assertEquals(paths[i], ((Label) rows.getChildren().get(i)
+                            .lookup(".model-validation-finding-path")).getText());
+                }
+                return null;
+            });
+        }
+
+        @Test
+        void keepsSeverityBadgesReadableWithLongFindings() throws Exception {
+            ObjectNode report = new ObjectMapper().createObjectNode();
+            var findings = report.putArray("findings");
+            for (String severity : new String[] {"ERROR", "WARNING", "INFO"}) {
+                findings.addObject().put("severity", severity).put("path", "Socio.sesiones.remove")
+                        .put("code", "MISSING_COLLECTION_OPERATION")
+                        .put("message", "Requisito de baja: debe ser un método de instancia público con un único"
+                                + " parámetro de tipo Sesion y cuyo cuerpo elimine directamente de la colección sesiones."
+                                + "\nEjemplo: public boolean eliminarElemento(Sesion elemento) { return sesiones.remove(elemento); }"
+                                + "\nPuedes tener otros métodos que eliminen objetos de ese contenedor de otras formas,"
+                                + " pero el CRUD automático necesita que exista un método público de instancia"
+                                + " que reciba el objeto del tipo almacenado para poder eliminar vínculos entre objetos.");
+            }
+
+            onFx(() -> {
+                var view = new ModelValidationResultView(report, directory.resolve("report.json"));
+                ScrollPane scroll = new ScrollPane(view);
+                scroll.setFitToWidth(true);
+                attach(scroll);
+                var root = view.getScene().getRoot();
+                for (int width : new int[] {1200, 520}) {
+                    root.resize(width, 800);
+                    root.layout();
+                    var panel = (javafx.scene.control.TitledPane) view.lookup("#model-validation-findings");
+                    var rows = (VBox) panel.getContent();
+                    for (var row : rows.getChildren()) {
+                        Label badge = (Label) row.lookup(".model-validation-severity");
+                        assertEquals(badge.prefWidth(-1), badge.getWidth(), 1,
+                                badge.getText() + " debe conservar el ancho necesario a " + width + " px");
+                        var detail = row.lookup(".model-validation-finding-detail");
+                        assertTrue(detail.getBoundsInParent().getMinX() >= badge.getBoundsInParent().getMaxX(),
+                                "El detalle no debe solaparse con el badge");
+                    }
+                }
+                return null;
+            });
+        }
+
+        @Test
+        void preservesFindingsWithoutCollectionCodeExamples() throws Exception {
+            String[] messages = {
+                    "Un aviso anterior sin ejemplo.",
+                    "Texto con saltos.\nEjemplo: esta línea no es código de una operación de colección."
+            };
+            ObjectNode report = new ObjectMapper().createObjectNode();
+            var findings = report.putArray("findings");
+            for (int i = 0; i < messages.length; i++) {
+                findings.addObject().put("severity", "ERROR").put("path", "Socio")
+                        .put("code", i == 0 ? "MISSING_COLLECTION_OPERATION" : "OTHER_FINDING")
+                        .put("message", messages[i]);
+            }
+
+            onFx(() -> {
+                var view = new ModelValidationResultView(report, directory.resolve("report.json"));
+                attach(view);
+                var panel = (javafx.scene.control.TitledPane) view.lookup("#model-validation-findings");
+                var rows = (VBox) panel.getContent();
+                for (int i = 0; i < rows.getChildren().size(); i++) {
+                    var row = rows.getChildren().get(i);
+                    assertNull(row.lookup(".model-validation-finding-example"));
+                    assertEquals(messages[i], ((Label) row.lookup(".model-validation-finding-message")).getText());
+                }
+                return null;
+            });
         }
 
         @Test
@@ -843,7 +1021,7 @@ class TeacherModelSectionsTest {
             Files.delete(text);
             section.refresh();
             VBox filtered = (VBox) section.lookup("#teacher-context-stage-statement-filtered");
-            assertEquals("Archivo no disponible",
+            assertEquals("NO SE HA PODIDO CARGAR",
                 ((Label) filtered.lookup(".workflow-context-unavailable")).getText());
             assertTrue(((Button) filtered.lookup("#teacher-context-stage-statement-filtered-reveal")).isDisabled());
             return null;
@@ -915,6 +1093,28 @@ class TeacherModelSectionsTest {
     }
 
     @Test
+    void clearsPromptModifiedBadgeAfterSuccessfulRegeneration() throws Exception {
+        Path state = directory.resolve("regenerated-prompt.json");
+        Path prompt = Files.writeString(directory.resolve("prompt.txt"), "original");
+        Path model = Files.writeString(directory.resolve("model.json"), "{}");
+        TeacherWorkflowContext workflow = new TeacherWorkflowContext(state);
+        workflow.selectPromptFile(prompt);
+        workflow.recordGeneratedStatementModel(model);
+        Files.writeString(prompt, "actualizado");
+        TeacherWorkflowContext restored = new TeacherWorkflowContext(state);
+
+        onFx(() -> {
+            TeacherContextSection section = new TeacherContextSection(restored);
+            assertNotNull(section.lookup("#teacher-context-model-prompt-changed"));
+            restored.recordGeneratedStatementModel(model, prompt,
+                    com.crud2gui.desktop.workflow.WorkflowFileHashes.calculateUtf8("actualizado"));
+            section.refresh();
+            assertNull(section.lookup("#teacher-context-model-prompt-changed"));
+            return null;
+        });
+    }
+
+    @Test
     void marksAChangedPdfWhenRestoringTheTeacherContext() throws Exception {
         Path state = directory.resolve("teacher-changed.json");
         Path pdf = Files.writeString(directory.resolve("changed-statement.pdf"), "original");
@@ -955,6 +1155,151 @@ class TeacherModelSectionsTest {
     }
 
     @Test
+    void marksMissingPromptOnRestoreAndClearsWarningWhenItBecomesAvailable() throws Exception {
+        Path state = directory.resolve("missing-prompt-workflow.json");
+        Path prompt = Files.writeString(directory.resolve("missing-prompt.txt"), "instructions");
+        TeacherWorkflowContext workflow = new TeacherWorkflowContext(state);
+        workflow.selectPromptFile(prompt);
+        String originalHash = workflow.getFileHash(prompt);
+        Files.delete(prompt);
+        TeacherWorkflowContext restored = new TeacherWorkflowContext(state);
+
+        onFx(() -> {
+            TeacherContextSection section = new TeacherContextSection(restored);
+            Label unavailable = (Label) section.lookup("#teacher-context-model-prompt-unavailable");
+            assertNotNull(unavailable);
+            assertEquals("NO SE HA PODIDO CARGAR", unavailable.getText());
+            assertSame(section.lookup("#teacher-context-model-prompt-file").getParent(), unavailable.getParent());
+            assertTrue(unavailable.getTooltip().getText().contains("selecciona otro"));
+            assertEquals("missing-prompt.txt",
+                    ((Label) section.lookup("#teacher-context-model-prompt-file")).getText());
+            assertEquals(originalHash, restored.getFileHash(prompt));
+            assertNull(section.lookup("#teacher-context-model-prompt-changed"));
+            assertTrue(((Button) section.lookup("#teacher-context-model-prompt-reveal")).isDisabled());
+
+            Files.createDirectory(prompt);
+            section.refresh();
+            assertNotNull(section.lookup("#teacher-context-model-prompt-unavailable"));
+            Files.delete(prompt);
+            Files.writeString(prompt, "instructions");
+            section.refresh();
+            assertNull(section.lookup("#teacher-context-model-prompt-unavailable"));
+            assertFalse(((Button) section.lookup("#teacher-context-model-prompt-reveal")).isDisabled());
+            return null;
+        });
+    }
+
+    @Test
+    void marksRegisteredArtifactsThatCannotBeLoadedWhenRestoringContext() throws Exception {
+        Path state = directory.resolve("missing-artifacts.json");
+        Path pdf = Files.writeString(directory.resolve("statement.pdf"), "pdf");
+        Path folder = Files.createDirectory(directory.resolve("java-source"));
+        Path extracted = Files.writeString(directory.resolve("extracted.txt"), "text");
+        Path filtered = Files.writeString(directory.resolve("filtered.txt"), "text");
+        Path generated = Files.writeString(directory.resolve("generated.json"), "{}");
+        Path confirmed = Files.writeString(directory.resolve("confirmed.json"), "{}");
+        Path code = Files.writeString(directory.resolve("code.json"), "{}");
+        Path report = Files.writeString(directory.resolve("report.json"), "{}");
+        TeacherWorkflowContext workflow = new TeacherWorkflowContext(state);
+        workflow.selectStatementPdf(pdf);
+        workflow.selectCodeFolder(folder);
+        workflow.recordExtractedText(extracted);
+        workflow.recordFilteredText(filtered);
+        workflow.recordGeneratedStatementModel(generated);
+        workflow.recordConfirmedStatementModel(confirmed);
+        workflow.recordCodeModel(code);
+        workflow.recordValidationReport(report, ValidationStatus.READY_FOR_CRUD);
+        var artifacts = java.util.Map.of(
+                "statement-pdf", pdf, "code-folder", folder, "statement-extracted", extracted,
+                "statement-filtered", filtered, "statement-model", generated,
+                "statement-refined-model", confirmed, "code-model", code, "validation-report", report);
+        for (Path artifact : artifacts.values()) {
+            Files.delete(artifact);
+        }
+        TeacherWorkflowContext restored = new TeacherWorkflowContext(state);
+        assertNull(restored.getStatementPdf());
+        assertNull(restored.getSelectedCodeFolder());
+        assertNull(restored.getGeneratedStatementModel());
+        assertNull(restored.getValidationReport());
+
+        onFx(() -> {
+            TeacherContextSection section = new TeacherContextSection(restored);
+            attach(section);
+            for (var artifact : artifacts.entrySet()) {
+                String prefix = "#teacher-context-stage-" + artifact.getKey();
+                assertEquals(artifact.getValue().getFileName().toString(),
+                        ((Label) section.lookup(prefix + "-file")).getText());
+                Label unavailable = (Label) section.lookup(prefix + "-unavailable");
+                assertEquals("NO SE HA PODIDO CARGAR", unavailable.getText());
+                assertNotNull(unavailable.getBackground());
+                VBox stage = (VBox) section.lookup(prefix);
+                HBox header = (HBox) stage.getChildren().get(0);
+                assertSame(header, unavailable.getParent());
+                assertEquals(java.util.Set.of("statement-model", "validation-report").contains(artifact.getKey())
+                        ? 4 : 3, stage.getChildren().size());
+                assertEquals(header.getChildren().indexOf(section.lookup(prefix + "-hash")) + 1,
+                        header.getChildren().indexOf(unavailable));
+                assertFalse(section.lookup(prefix).getStyleClass().contains("workflow-context-stage-pending"));
+                assertTrue(((Button) section.lookup(prefix + "-reveal")).isDisabled());
+            }
+            for (String id : java.util.List.of("code", "statement")) {
+                assertEquals("NO SE HA PODIDO CARGAR", ((Label) section.lookup(
+                        "#teacher-context-validation-input-" + id + "-file").getParent()
+                        .lookup(".workflow-context-unavailable")).getText());
+            }
+            Files.createDirectory(pdf);
+            Files.writeString(folder, "not a directory");
+            section.refresh();
+            assertNotNull(section.lookup("#teacher-context-stage-statement-pdf-unavailable"));
+            assertNotNull(section.lookup("#teacher-context-stage-code-folder-unavailable"));
+            Files.delete(pdf);
+            Files.delete(folder);
+            for (Path artifact : artifacts.values()) {
+                if (artifact.equals(folder)) {
+                    Files.createDirectory(artifact);
+                } else {
+                    Files.writeString(artifact, "{}");
+                }
+            }
+            section.refresh();
+            assertTrue(section.lookupAll(".workflow-context-unavailable").isEmpty());
+            return null;
+        });
+    }
+
+    @Test
+    void marksMissingManualAndSecondaryArtifactsAfterReload() throws Exception {
+        Path state = directory.resolve("missing-secondary.json");
+        Path filtered = Files.writeString(directory.resolve("filtered-secondary.txt"), "text");
+        Path text = Files.writeString(directory.resolve("manual-secondary.txt"), "text");
+        Path generated = Files.writeString(directory.resolve("generated-secondary.json"), "{}");
+        Path code = Files.writeString(directory.resolve("manual-code-secondary.json"), "{}");
+        Path confirmed = Files.writeString(directory.resolve("confirmed-secondary.json"), "{}");
+        Path reference = Files.writeString(directory.resolve("manual-reference-secondary.json"), "{}");
+        TeacherWorkflowContext workflow = new TeacherWorkflowContext(state);
+        workflow.recordFilteredText(filtered);
+        workflow.selectStatementText(text);
+        workflow.recordCodeModel(generated);
+        workflow.selectJavaModel(code);
+        workflow.recordConfirmedStatementModel(confirmed);
+        workflow.selectInferredModel(reference);
+        for (Path artifact : java.util.List.of(filtered, text, generated, code, confirmed, reference)) {
+            Files.delete(artifact);
+        }
+        TeacherWorkflowContext restored = new TeacherWorkflowContext(state);
+        onFx(() -> {
+            TeacherContextSection section = new TeacherContextSection(restored);
+            for (String id : java.util.List.of("statement-filtered", "code-model", "statement-refined-model")) {
+                assertEquals("NO SE HA PODIDO CARGAR", ((Label) section.lookup(
+                        "#teacher-context-stage-" + id + "-unavailable")).getText());
+                assertEquals("NO SE HA PODIDO CARGAR", ((Label) section.lookup(
+                        "#teacher-context-" + id + "-generated-unavailable")).getText());
+            }
+            return null;
+        });
+    }
+
+    @Test
     void showsPromptBadgeAndEmptyStateWhenNoPromptIsSelected() throws Exception {
         TeacherWorkflowContext workflow = new TeacherWorkflowContext(directory.resolve("empty-workflow.json"));
         TeacherContextSection section = onFx(() -> {
@@ -982,6 +1327,8 @@ class TeacherModelSectionsTest {
                 assertEquals(Color.web("#75837d"), promptBadge.getTextFill());
             assertEquals("Sin prompt seleccionado",
                     ((Label) inferredModelStage.lookup("#teacher-context-model-prompt-file")).getText());
+            assertNull(section.lookup("#teacher-context-model-prompt-unavailable"));
+            assertTrue(section.lookupAll(".workflow-context-unavailable").isEmpty());
             Button revealPrompt = (Button) inferredModelStage.lookup("#teacher-context-model-prompt-reveal");
             assertFalse(revealPrompt.isVisible());
             assertFalse(revealPrompt.isManaged());

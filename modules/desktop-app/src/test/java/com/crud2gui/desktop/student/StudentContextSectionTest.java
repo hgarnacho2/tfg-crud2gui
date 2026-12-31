@@ -30,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class StudentContextSectionTest {
@@ -210,9 +211,57 @@ class StudentContextSectionTest {
             Files.delete(selected);
             section.refresh();
             VBox codeModel = (VBox) section.lookup("#student-context-stage-code-model");
-            assertEquals("Archivo no disponible",
+            assertEquals("NO SE HA PODIDO CARGAR",
                     ((Label) codeModel.lookup(".workflow-context-unavailable")).getText());
             assertTrue(((Button) codeModel.lookup("#student-context-stage-code-model-reveal")).isDisabled());
+            return null;
+        });
+    }
+
+    @Test
+    void marksMissingGeneratedArtifactsWhenRestoringContext() throws Exception {
+        Path state = directory.resolve("student-missing-generated.json");
+        Path folder = Files.createDirectory(directory.resolve("missing-source"));
+        Path generated = Files.writeString(directory.resolve("missing-generated.json"), "{}");
+        Path reference = Files.writeString(directory.resolve("missing-reference.json"), "{}");
+        Path report = Files.writeString(directory.resolve("missing-report.json"), "{}");
+        StudentWorkflowContext workflow = new StudentWorkflowContext(state);
+        workflow.selectCodeFolder(folder);
+        workflow.recordCodeModel(generated);
+        workflow.selectInferredModel(reference);
+        workflow.recordValidationReport(report, ValidationStatus.READY_FOR_CRUD);
+        var artifacts = java.util.Map.of("code-folder", folder, "code-model", generated,
+                "valid-model", reference, "validation-report", report);
+        for (Path artifact : artifacts.values()) {
+            Files.delete(artifact);
+        }
+        StudentWorkflowContext restored = new StudentWorkflowContext(state);
+        assertNull(restored.getSelectedCodeFolder());
+        assertNull(restored.getGeneratedCodeModel());
+        assertNull(restored.getValidationReport());
+        onFx(() -> {
+            StudentContextSection section = new StudentContextSection(restored);
+            for (var artifact : artifacts.entrySet()) {
+                String id = "student-context-stage-" + artifact.getKey();
+                assertEquals(artifact.getValue().getFileName().toString(), label(section, id + "-file").getText());
+                assertEquals("NO SE HA PODIDO CARGAR", label(section, id + "-unavailable").getText());
+                VBox stage = (VBox) section.lookup("#" + id);
+                HBox header = (HBox) stage.getChildren().get(0);
+                Label unavailable = label(section, id + "-unavailable");
+                assertSame(header, unavailable.getParent());
+                assertEquals(artifact.getKey().equals("validation-report") ? 4 : 3, stage.getChildren().size());
+                assertEquals(header.getChildren().indexOf(section.lookup("#" + id + "-hash")) + 1,
+                        header.getChildren().indexOf(unavailable));
+            }
+            for (Path artifact : artifacts.values()) {
+                if (artifact.equals(folder)) {
+                    Files.createDirectory(artifact);
+                } else {
+                    Files.writeString(artifact, "{}");
+                }
+            }
+            section.refresh();
+            assertTrue(section.lookupAll(".workflow-context-unavailable").isEmpty());
             return null;
         });
     }

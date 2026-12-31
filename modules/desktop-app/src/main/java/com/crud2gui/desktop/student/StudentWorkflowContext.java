@@ -172,6 +172,21 @@ public final class StudentWorkflowContext implements WorkflowContext {
                 ? codeFolder : null;
     }
 
+    /** @return carpeta registrada para mostrar su referencia, aunque no esté disponible */
+    public Path getRecordedCodeFolder() {
+        return codeFolder;
+    }
+
+    /** @return modelo generado registrado, sin comprobar su disponibilidad */
+    public Path getRecordedCodeModel() {
+        return codeModel;
+    }
+
+    /** @return informe registrado, sin comprobar su disponibilidad */
+    public Path getRecordedValidationReport() {
+        return validationReport;
+    }
+
     /**
      * Registra el modelo JSON generado desde el código fuente.
      *

@@ -281,13 +281,47 @@ class ProjectParserTest {
     }
 
     @Test
-    void enumObligatorioEnConstructorEsAsociacionDeMultiplicidadUno() throws Exception {
+    void enumRecibidoEnConstructorNoImplicaMultiplicidadObligatoria() throws Exception {
         ProjectModel practice = parse("practica-2023");
 
         Relation state = relation(practice, "Producto", "T_Estado", "estado");
 
         assertEquals(RelationKind.ASSOCIATION, state.kind());
-        assertEquals("1", state.multiplicity());
+        assertEquals("0..1", state.multiplicity());
+    }
+
+    @Test
+    void recibirReferenciaEnConstructorNoDemuestraQueSeaObligatoria(@TempDir Path directory) throws Exception {
+        Files.writeString(directory.resolve("Socio.java"), """
+                package demo;
+                import java.util.Objects;
+                class Socio {
+                    private Ficha ficha;
+                    Socio(Ficha ficha) { this.ficha = ficha; }
+                }
+                class SocioMutable {
+                    private Ficha ficha = new Ficha();
+                    SocioMutable() {}
+                    SocioMutable(Ficha ficha) {
+                        this.ficha = ficha;
+                        Objects.requireNonNull(this.ficha);
+                    }
+                    public void setFicha(Ficha ficha) { this.ficha = ficha; }
+                }
+                class Ficha {}
+                """);
+
+        ProjectModel model = new ProjectParser().parse(directory);
+
+        for (String owner : List.of("demo.Socio", "demo.SocioMutable")) {
+            Relation ficha = relation(model, owner, "demo.Ficha", "ficha");
+            assertEquals("0..1", ficha.multiplicity());
+            assertTrue(ficha.evidence().assignedFromParameter());
+        }
+        Relation mutable = relation(model, "demo.SocioMutable", "demo.Ficha", "ficha");
+        assertTrue(mutable.evidence().createdWithNew());
+        assertTrue(mutable.evidence().initializedInline());
+        assertTrue(mutable.evidence().exposedBySetter());
     }
 
     @Test

@@ -99,9 +99,7 @@ final class RelationAnalyzer {
                     TypeInfo target = typesById.get(targetId);
                     RelationKind kind = target != null && target.kind() == TypeKind.ENUM
                         ? RelationKind.ASSOCIATION : fieldKind(evidence);
-                    boolean requiredByConstructor = assignedInConstructor(
-                        declaration.declaration(), declaration.context(), field, targetId, typesById);
-                    String multiplicity = multiplicity(field.type(), requiredByConstructor);
+                    String multiplicity = multiplicity(field.type());
                         Confidence confidence = kind == RelationKind.ASSOCIATION ? Confidence.LOW
                             : evidence.createdWithNew() && evidence.assignedFromParameter()
                                 ? Confidence.MEDIUM : Confidence.HIGH;
@@ -217,29 +215,6 @@ final class RelationAnalyzer {
             }
         }
         return new Evidence(created, assignedFromParameter, field.initializedInline(), exposedBySetter);
-    }
-
-    /**
-     * Busca en algun constructor indicios de que el atributo recibe un objeto desde un parametro,
-     * mediante asignacion o como argumento de una llamada sobre el atributo.
-     *
-     * @param declaration declaracion del tipo propietario
-     * @param context contexto de resolucion de la declaracion
-     * @param field atributo cuya inicializacion se examina
-     * @param targetId identificador del tipo destino del atributo
-     * @param typesById tipos del proyecto para interpretar las evidencias del cuerpo
-     * @return {@code true} si algun constructor aporta ese indicio; no garantiza que todos lo hagan
-     */
-    private boolean assignedInConstructor(TypeDeclaration<?> declaration, ResolutionContext context,
-                                          FieldInfo field, String targetId, Map<String, TypeInfo> typesById) {
-        for (BodyDeclaration<?> member : declaration.getMembers()) {
-            if (member instanceof ConstructorDeclaration constructor) {
-                BodyEvidence body = inspectBody(constructor.getBody(), constructor.getParameters(),
-                    context, field.name(), targetId, false, typesById);
-                if (body.assignedFromParameter()) return true;
-            }
-        }
-        return false;
     }
 
     /**
@@ -396,17 +371,19 @@ final class RelationAnalyzer {
     }
 
     /**
-     * Estima la multiplicidad a partir del tipo declarado y de las evidencias de constructor.
+     * Estima conservadoramente la multiplicidad a partir del tipo declarado.
+     *
+     * <p>Recibir una referencia en un constructor no impide que sea {@code null}. No se
+     * demuestra la ausencia de nulos durante todo el ciclo de vida, por lo que las referencias
+     * individuales conservan un minimo de cero, independientemente de su inicializacion.</p>
      *
      * @param type tipo del atributo, con sus dimensiones de array
-     * @param requiredByConstructor si se detecto recepcion desde un parametro en algun constructor
-     * @return {@code 0..*} para arrays o colecciones reconocidas, {@code 0..1} para {@code Optional};
-     *         para otras referencias, {@code 1} si hay evidencia de constructor o {@code 0..1} si no
+     * @return {@code 0..*} para arrays o colecciones reconocidas; {@code 0..1} para las demas
+     *         referencias, incluidos {@code Optional} y enumerados
      */
-    private static String multiplicity(TypeRef type, boolean requiredByConstructor) {
+    private static String multiplicity(TypeRef type) {
         if (type.arrayDimensions() > 0 || COLLECTIONS.contains(type.name())) return "0..*";
-        if (type.name().equals("Optional")) return "0..1";
-        return requiredByConstructor ? "1" : "0..1";
+        return "0..1";
     }
 
     /**

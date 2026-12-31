@@ -26,6 +26,7 @@ import java.nio.file.Path;
 
 import org.junit.jupiter.api.io.TempDir;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -531,12 +532,12 @@ class ModelValidatorTest {
                 collectionOperationMethod("addProducto", "void", Visibility.PUBLIC,
                         "productos", "add", 1, "demo.Producto"),
                 collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
-                        "productos", "remove", 1, "int")));
+                        "productos", "remove", 1, "demo.Producto")));
         ProjectModel actual = collectionOperationsModel(List.of(
                 collectionOperationMethod("addProducto", "void", Visibility.PUBLIC,
                         "productos", "add", 1, "demo.Producto"),
                 collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
-                        "productos", "remove", 1, "int")));
+                        "productos", "remove", 1, "demo.Producto")));
 
         ModelValidator.Result result = ModelValidator.validate(expected, actual);
 
@@ -552,7 +553,7 @@ class ModelValidatorTest {
                 collectionOperationMethod("procesarAltaProducto", "void", Visibility.PUBLIC,
                         "productos", "add", 1, "demo.Producto"),
                 collectionOperationMethod("procesarBajaProducto", "boolean", Visibility.PUBLIC,
-                        "productos", "remove", 1, "int"));
+                        "productos", "remove", 1, "demo.Producto"));
         ProjectModel expected = collectionOperationsModel(methods);
         ProjectModel actual = collectionOperationsModel(methods);
 
@@ -563,12 +564,54 @@ class ModelValidatorTest {
     }
 
     @Test
+    void rejectsIdentifierOnlyRemovalEvenWhenItsTypeMatchesAnIdentityField() {
+        ProjectModel expected = collectionOperationsModel(List.of());
+        ProjectModel actual = collectionOperationsModel(List.of(
+                collectionOperationMethod("addProducto", "void", Visibility.PUBLIC,
+                        "productos", "add", 1, "demo.Producto"),
+                collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
+                        "productos", "remove", 1, "int")));
+
+        ModelValidator.Result result = ModelValidator.validate(expected, actual);
+
+        assertFalse(result.isValid());
+        assertTrue(result.findings().stream().anyMatch(f -> f.code().equals("MISSING_COLLECTION_OPERATION")
+                && f.path().equals("Usuario.productos.remove")));
+        assertFalse(result.findings().stream().anyMatch(f -> f.code().equals("MISSING_COLLECTION_OPERATION")
+                && f.path().equals("Usuario.productos.add")));
+    }
+
+    @Test
+    void allowsIdentifierOverloadsAlongsideObjectBasedRemoval() {
+        ProjectModel expected = collectionOperationsModel(List.of());
+        ProjectModel actual = collectionOperationsModel(List.of(
+                collectionOperationMethod("addProducto", "void", Visibility.PUBLIC,
+                        "productos", "add", 1, "demo.Producto"),
+                collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
+                        "productos", "remove", 1, "demo.Producto"),
+                collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
+                        "productos", "remove", 1, "int"),
+                collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
+                        "productos", "remove", 1, "String")));
+
+        ModelValidator.Result result = ModelValidator.validate(expected, actual);
+
+        assertTrue(result.isValid());
+        assertFalse(result.findings().stream().anyMatch(f -> f.code().equals("MISSING_COLLECTION_OPERATION")));
+        for (String parameter : List.of("int", "String")) {
+            assertTrue(result.findings().stream().anyMatch(f -> f.code().equals("ADDITIONAL_METHOD")
+                    && f.path().equals("Usuario.removeProducto(" + parameter + ")")
+                    && f.severity() == ModelValidator.Severity.INFO));
+        }
+    }
+
+    @Test
     void rejectsMissingMethodForDeclaredCollectionOperation() {
         ProjectModel expected = collectionOperationsModel(List.of(
                 collectionOperationMethod("addProducto", "void", Visibility.PUBLIC,
                         "productos", "add", 1, "demo.Producto"),
                 collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
-                        "productos", "remove", 1, "int")));
+                        "productos", "remove", 1, "demo.Producto")));
         ProjectModel actual = collectionOperationsModel(List.of(
                 collectionOperationMethod("addProducto", "void", Visibility.PUBLIC,
                         "productos", "add", 1, "demo.Producto")));
@@ -578,6 +621,149 @@ class ModelValidatorTest {
         assertFalse(result.isValid());
         assertTrue(result.findings().stream().anyMatch(f -> f.code().equals("MISSING_COLLECTION_OPERATION")
                 && f.path().equals("Usuario.productos.remove")));
+        String message = result.findings().stream()
+                .filter(f -> f.code().equals("MISSING_COLLECTION_OPERATION")
+                        && f.path().equals("Usuario.productos.remove"))
+                .findFirst().orElseThrow().message();
+        assertTrue(message.contains("como único parámetro un objeto de la clase Producto"));
+        assertTrue(message.contains("productos.remove(elemento)"));
+        assertFalse(message.contains("Alternativa admitida"));
+        assertFalse(message.contains("identificador reconocido"));
+    }
+
+    @Test
+    void explainsRequiredElementParameterWhenAddReceivesConstructionData() {
+        ProjectModel expected = collectionOperationsModel(List.of());
+        ProjectModel actual = collectionOperationsModel(List.of(
+                collectionOperationMethod("anadirProducto", "void", Visibility.PUBLIC,
+                        "productos", "add", 1, "String"),
+                collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
+                        "productos", "remove", 1, "demo.Producto")));
+        actual = model(actual.types(), List.of(
+                new Relation(RelationKind.ASSOCIATION, "demo.Usuario", "demo.Producto", "productos",
+                        "0..*", Confidence.HIGH, null)), List.of(), null);
+
+        ModelValidator.Result result = ModelValidator.validate(expected, actual);
+
+        ModelValidator.Finding finding = result.findings().stream()
+                .filter(f -> f.code().equals("MISSING_COLLECTION_OPERATION")
+                        && f.path().equals("Usuario.productos.add"))
+                .findFirst().orElseThrow();
+        assertEquals("""
+                La clase Usuario implementa una relación de multiplicidad 0..N con la clase Producto, mediante el atributo productos, que actúa como contenedor de elementos de dicha clase.
+
+                No se ha encontrado un método compatible para añadir objetos a ese atributo contenedor, por lo que el CRUD no podrá añadir vínculos entre objetos mediante este atributo.
+
+                Para poder añadir vínculos entre objetos mediante este atributo, debe existir un método público que reciba como único parámetro un objeto de la clase Producto y lo añada al contenedor.
+
+                Ejemplo: public void addProducto(Producto elemento) { productos.add(elemento); }
+                Puedes tener otros métodos que añadan objetos a ese contenedor de otras formas, pero el CRUD automático necesita que exista un método con estas características para poder añadir vínculos entre objetos mediante este atributo. Este método se usará por defecto para añadir elementos a la colección.
+                """.strip(), finding.message());
+    }
+
+    @Test
+    void explainsMissingRemovalAsUnlinkingObjectsThroughTheContainer() {
+        ProjectModel expected = collectionOperationsModel(List.of());
+        ProjectModel base = collectionOperationsModel(List.of(
+                collectionOperationMethod("addProducto", "void", Visibility.PUBLIC,
+                        "productos", "add", 1, "demo.Producto"),
+                collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
+                        "productos", "remove", 1, "String")));
+        ProjectModel actual = model(base.types(), List.of(
+                new Relation(RelationKind.ASSOCIATION, "demo.Usuario", "demo.Producto", "productos",
+                        "0..*", Confidence.HIGH, null)), List.of(), null);
+
+        String message = ModelValidator.validate(expected, actual).findings().stream()
+                .filter(f -> f.code().equals("MISSING_COLLECTION_OPERATION")
+                        && f.path().equals("Usuario.productos.remove"))
+                .findFirst().orElseThrow().message();
+
+        assertEquals("""
+                La clase Usuario implementa una relación de multiplicidad 0..N con la clase Producto, mediante el atributo productos, que actúa como contenedor de elementos de dicha clase.
+
+                No se ha encontrado un método compatible para eliminar objetos de ese atributo contenedor, por lo que el CRUD no podrá eliminar vínculos entre objetos mediante este atributo.
+
+                Para poder eliminar vínculos entre objetos mediante este atributo, debe existir un método público de instancia que reciba como único parámetro un objeto de la clase Producto y lo elimine directamente del contenedor.
+
+                Ejemplo: public boolean removeProducto(Producto elemento) { return productos.remove(elemento); }
+                Puedes tener otros métodos que eliminen objetos de ese contenedor de otras formas, pero el CRUD automático necesita que exista un método con estas características para poder eliminar vínculos entre objetos mediante este atributo.
+                """.strip(), message);
+    }
+
+    @Test
+    void collectionGuidanceUsesTheMultiplicityOfTheImplementedRelationOrReportsItUnknown() {
+        ProjectModel expected = collectionOperationsModel(List.of());
+        ProjectModel base = collectionOperationsModel(List.of());
+        String[] multiplicities = {"1..*", "*", "0..5", null, "  "};
+        String[] displayed = {"1..N", "0..N", "0..5", "no determinada", "no determinada"};
+        for (int i = 0; i < multiplicities.length; i++) {
+            ProjectModel actual = model(base.types(), List.of(
+                    new Relation(RelationKind.ASSOCIATION, "demo.Usuario", "demo.Producto", "otros",
+                            "0..*", Confidence.HIGH, null),
+                    new Relation(RelationKind.ASSOCIATION, "demo.Usuario", "demo.Otro", "productos",
+                            "0..*", Confidence.HIGH, null),
+                    new Relation(RelationKind.ASSOCIATION, "demo.Otro", "demo.Producto", "productos",
+                            "0..*", Confidence.HIGH, null),
+                    new Relation(RelationKind.ASSOCIATION, "demo.Usuario", "demo.Producto", "productos",
+                            multiplicities[i], Confidence.HIGH, null)), List.of(), null);
+
+            ModelValidator.Result result = ModelValidator.validate(expected, actual);
+            for (String operation : List.of("add", "remove")) {
+                String message = result.findings().stream()
+                        .filter(f -> f.code().equals("MISSING_COLLECTION_OPERATION")
+                                && f.path().equals("Usuario.productos." + operation))
+                        .findFirst().orElseThrow().message();
+
+                assertTrue(message.startsWith("La clase Usuario implementa una relación de multiplicidad "
+                        + displayed[i] + " con la clase Producto, mediante el atributo productos,"));
+            }
+        }
+        ModelValidator.Result resultWithoutRelation = ModelValidator.validate(expected, base);
+        for (String operation : List.of("add", "remove")) {
+            String messageWithoutRelation = resultWithoutRelation.findings().stream()
+                    .filter(f -> f.code().equals("MISSING_COLLECTION_OPERATION")
+                            && f.path().equals("Usuario.productos." + operation))
+                    .findFirst().orElseThrow().message();
+            assertTrue(messageWithoutRelation.startsWith("La clase Usuario declara el atributo productos,"));
+            assertFalse(messageWithoutRelation.contains("relación"));
+            assertFalse(messageWithoutRelation.contains("multiplicidad"));
+        }
+    }
+
+    @Test
+    void describesContainersWithoutADomainRelationWithoutClaimingOne() {
+        TypeRef[] elementTypes = {
+                typeRef("String", false),
+                new TypeRef("Producto", "external.Producto", false, List.of(), 0),
+                typeRef("external.Fuera", true)
+        };
+        for (TypeRef element : elementTypes) {
+            TypeRef container = new TypeRef("List", null, false, List.of(element), 0);
+            ProjectModel expected = collectionOperationsModel(container, List.of());
+            String targetId = element.qualifiedName() == null ? element.name() : element.qualifiedName();
+            ProjectModel actual = model(expected.types(), List.of(
+                    new Relation(RelationKind.ASSOCIATION, "demo.Usuario", targetId, "productos",
+                            "0..*", Confidence.HIGH, null)), List.of(), null);
+
+            ModelValidator.Result result = ModelValidator.validate(expected, actual);
+            for (String operation : List.of("add", "remove")) {
+                ModelValidator.Finding finding = result.findings().stream()
+                        .filter(f -> f.code().equals("MISSING_COLLECTION_OPERATION")
+                                && f.path().equals("Usuario.productos." + operation))
+                        .findFirst().orElseThrow();
+
+                assertEquals(ModelValidator.Severity.ERROR, finding.severity());
+                assertTrue(finding.message().startsWith("La clase Usuario declara el atributo productos,"));
+                assertTrue(finding.message().contains("contenedor de elementos de tipo " + element.name()));
+                String action = operation.equals("add") ? "añadir elementos a" : "eliminar elementos de";
+                assertTrue(finding.message().contains("el CRUD no podrá " + action + " este atributo contenedor"));
+                String example = operation.equals("add") ? "public void add" : "public boolean remove";
+                assertTrue(finding.message().contains("Ejemplo: " + example + element.name() + "("));
+                assertFalse(finding.message().contains("relación"));
+                assertFalse(finding.message().contains("vínculos"));
+                assertFalse(finding.message().contains("multiplicidad"));
+            }
+        }
     }
 
     @Test
@@ -586,7 +772,7 @@ class ModelValidatorTest {
         ProjectModel actual = collectionOperationsModel(List.of(
                 method("addProducto", "void", Visibility.PUBLIC, "demo.Producto"),
                 collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
-                        "productos", "remove", 1, "int")));
+                        "productos", "remove", 1, "demo.Producto")));
 
         ModelValidator.Result result = ModelValidator.validate(expected, actual);
 
@@ -602,7 +788,7 @@ class ModelValidatorTest {
                 collectionOperationMethod("addProducto", "void", Visibility.PUBLIC,
                         "otraLista", "add", 1, "demo.Producto"),
                 collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
-                        "productos", "remove", 1, "int")));
+                        "productos", "remove", 1, "demo.Producto")));
 
         ModelValidator.Result result = ModelValidator.validate(expected, actual);
 
@@ -618,7 +804,7 @@ class ModelValidatorTest {
                 collectionOperationMethod("addProducto", "void", Visibility.PUBLIC,
                         "productos", "add", 0, "demo.Producto"),
                 collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
-                        "productos", "remove", 1, "int")));
+                        "productos", "remove", 1, "demo.Producto")));
 
         ModelValidator.Result result = ModelValidator.validate(expected, actual);
 
@@ -635,7 +821,7 @@ class ModelValidatorTest {
                 collectionOperationMethod("offerProducto", "boolean", Visibility.PUBLIC,
                         "productos", "offer", 1, "demo.Producto"),
                 collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
-                        "productos", "remove", 1, "int")));
+                        "productos", "remove", 1, "demo.Producto")));
 
         ModelValidator.Result result = ModelValidator.validate(expected, actual);
 
@@ -651,7 +837,7 @@ class ModelValidatorTest {
                 collectionOperationMethod("pushProducto", "void", Visibility.PUBLIC,
                         "productos", "push", 1, "demo.Producto"),
                 collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
-                        "productos", "remove", 1, "int")));
+                        "productos", "remove", 1, "demo.Producto")));
 
         ModelValidator.Result result = ModelValidator.validate(expected, actual);
 
@@ -667,7 +853,7 @@ class ModelValidatorTest {
                 collectionOperationMethod("addProducto", "boolean", Visibility.PUBLIC,
                         "productos", "add", 1, "demo.Producto"),
                 collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
-                        "productos", "remove", 1, "int")));
+                        "productos", "remove", 1, "demo.Producto")));
 
         ModelValidator.Result result = ModelValidator.validate(expected, actual);
 
@@ -676,19 +862,57 @@ class ModelValidatorTest {
     }
 
     @Test
-    void acceptsMapPutFromEntityAndRemovalByKey() {
+    void acceptsMapPutAndRemovalReceivingTheStoredValue() {
         TypeRef mapType = mapOf("Integer", "demo.Producto");
         ProjectModel expected = collectionOperationsModel(mapType, List.of());
         ProjectModel actual = collectionOperationsModel(mapType, List.of(
                 collectionOperationMethod("addProducto", "void", Visibility.PUBLIC,
                         "productos", "put", 2, "demo.Producto"),
                 collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
-                        "productos", "remove", 1, "Integer")));
+                        "productos", "remove", 1, "demo.Producto")));
 
         ModelValidator.Result result = ModelValidator.validate(expected, actual);
 
         assertTrue(result.isValid());
         assertFalse(result.findings().stream().anyMatch(f -> f.code().equals("MISSING_COLLECTION_OPERATION")));
+    }
+
+    @Test
+    void explainsThatMapRemovalRequiresTheStoredValue() {
+        ProjectModel expected = collectionOperationsModel(mapOf("Integer", "demo.Producto"), List.of());
+
+        String message = ModelValidator.validate(expected, expected).findings().stream()
+                .filter(f -> f.code().equals("MISSING_COLLECTION_OPERATION")
+                        && f.path().equals("Usuario.productos.remove"))
+                .findFirst().orElseThrow().message();
+
+        assertEquals("No se reconoce un método público compatible que elimine una entrada directamente del mapa."
+                + " Sin este método, el CRUD no podrá eliminar entradas del mapa."
+                + "\nEl método de baja debe recibir como único parámetro un objeto de tipo Producto"
+                + " (valor almacenado) y eliminar directamente la entrada del mapa productos."
+                + " Puede utilizar su clave internamente, pero recibir solo la clave no satisface este requisito.",
+                message);
+    }
+
+    @Test
+    void rejectsMapRemovalReceivingOnlyAKeyOrAnIdentifier() {
+        TypeRef mapType = mapOf("Integer", "demo.Producto");
+        ProjectModel expected = collectionOperationsModel(mapType, List.of());
+        for (String parameter : List.of("Integer", "int")) {
+            ProjectModel actual = collectionOperationsModel(mapType, List.of(
+                    collectionOperationMethod("addProducto", "void", Visibility.PUBLIC,
+                            "productos", "put", 2, "demo.Producto"),
+                    collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
+                            "productos", "remove", 1, parameter)));
+
+            ModelValidator.Result result = ModelValidator.validate(expected, actual);
+
+            assertFalse(result.isValid());
+            assertTrue(result.findings().stream().anyMatch(f -> f.code().equals("MISSING_COLLECTION_OPERATION")
+                    && f.path().equals("Usuario.productos.remove")));
+            assertFalse(result.findings().stream().anyMatch(f -> f.code().equals("MISSING_COLLECTION_OPERATION")
+                    && f.path().equals("Usuario.productos.add")));
+        }
     }
 
     @Test
@@ -699,7 +923,7 @@ class ModelValidatorTest {
                 collectionOperationMethod("addProducto", "void", Visibility.PUBLIC,
                         "productos", "add", 1, "demo.Producto"),
                 collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
-                        "productos", "remove", 1, "Integer")));
+                        "productos", "remove", 1, "demo.Producto")));
 
         ModelValidator.Result result = ModelValidator.validate(expected, actual);
 
@@ -716,7 +940,7 @@ class ModelValidatorTest {
                 collectionOperationMethod("putProducto", "void", Visibility.PUBLIC,
                         "productos", "put", 2, "String", "demo.Producto"),
                 collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
-                        "productos", "remove", 1, "Integer")));
+                        "productos", "remove", 1, "demo.Producto")));
 
         ModelValidator.Result result = ModelValidator.validate(expected, actual);
 
@@ -733,7 +957,7 @@ class ModelValidatorTest {
                 collectionOperationMethod("addProducto", "void", Visibility.PRIVATE,
                         "productos", "add", 1, "demo.Producto"),
                 collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
-                        "productos", "remove", 1, "int")));
+                        "productos", "remove", 1, "demo.Producto")));
 
         ModelValidator.Result result = ModelValidator.validate(expected, actual);
 
@@ -748,7 +972,7 @@ class ModelValidatorTest {
                 collectionOperationMethod("addProducto", "void", Visibility.PUBLIC,
                         "productos", "add", 1, "demo.Producto"),
                 collectionOperationMethod("removeProducto", "boolean", Visibility.PUBLIC,
-                        "productos", "remove", 1, "int"));
+                        "productos", "remove", 1, "demo.Producto"));
         ProjectModel expected = collectionOperationsModel(operations, false);
         ProjectModel actual = collectionOperationsModel(operations, false);
 

@@ -257,6 +257,30 @@ modelo del enunciado de un contexto anterior sin información de origen se indic
 En el contexto docente, el texto extraído muestra «GENERADO» o «SELECCIONADO» si se ha elegido
 manualmente como entrada. El PDF original y las carpetas de código seleccionadas en los
 contextos docente y alumno muestran «ENTRADA».
+La huella del prompt se actualiza al completar correctamente una generación mediante LLM,
+usando el texto cargado que se envió en esa petición. Así, «MODIFICADO» desaparece si el
+archivo sigue coincidiendo con el prompt utilizado en el nuevo modelo. Guardar el contexto,
+cambiar de enunciado o una generación fallida no renueva esa referencia. Si el prompt cambia
+después de cargarse, incluso durante la petición, el aviso se conserva: vuelve a seleccionarlo
+y a generar el modelo. Las huellas de los demás archivos no se sustituyen por esta operación.
+La generación conserva el texto original del archivo, incluidos los saltos de línea CRLF
+de Windows: la huella no se calcula desde el visor JavaFX, que normaliza esos saltos.
+Al recuperar o refrescar «Contexto», tanto docente como alumno conservan las referencias
+registradas aunque ya no estén disponibles. Cada archivo o carpeta que falte, no pueda
+leerse o tenga un tipo distinto del esperado muestra el badge «NO SE HA PODIDO CARGAR»,
+incluidos los resultados generados, el prompt y las referencias secundarias.
+En las tarjetas, el badge se sitúa en la cabecera después de las huellas y los avisos
+de modificación, sin añadir una línea. El prompt mantiene el aviso en su propia fila.
+Solo las etapas sin una referencia registrada muestran «Todavía no se ha...».
+El aviso desaparece al recuperar el archivo y refrescar la vista. Las rutas no disponibles
+se muestran para identificarlas, pero no se ofrecen como entradas utilizables del flujo.
+Se conservan la ruta y la huella histórica para identificar la entrada utilizada, sin
+presentarlas como prueba de disponibilidad. Recupera el archivo o selecciona otro prompt;
+no se elimina el modelo generado previamente por la ausencia del prompt.
+Después de actualizar la aplicación, cierra las instancias abiertas antes de reinstalar
+dependencias con Maven y vuelve a arrancarla. Sustituir JAR mientras Java los está utilizando
+puede provocar errores como `ZipFile invalid LOC header (bad signature)`, aunque los archivos
+actuales sean válidos.
 La carpeta de código también conserva una huella SHA-256 agregada de los archivos `.java`
 que contiene, incluidos los de sus subcarpetas. El cálculo ordena las rutas relativas e incorpora
 el contenido de cada fuente, por lo que al reanudar el contexto se detectan modificaciones,
@@ -276,6 +300,22 @@ Esta comprobación asegura la identidad de las entradas estructurales; no compil
 código Java. Además, el flujo CRUD actual solo verifica y selecciona el modelo validado: el
 generador futuro deberá repetir la comprobación de vigencia inmediatamente antes de generar
 archivos.
+
+En el detalle de relaciones, la insignia «Se confirmará al generar el CRUD» ajusta su ancho
+al contenido, manteniendo el ajuste de línea si falta espacio. Los hallazgos muestran el
+mensaje guardado en cada informe: para ver explicaciones nuevas del validador hay que
+volver a validar los modelos con la versión actualizada.
+En los avisos `MISSING_COLLECTION_OPERATION` se muestra
+un título legible: «Clase.colección: falta un método compatible con el CRUD para añadir
+elementos» o «Clase.colección: falta un método de eliminación compatible con el CRUD».
+La ruta técnica del informe JSON se conserva sin cambios. Las líneas `Ejemplo: ...` muestran
+el código en una insignia de fuente monoespaciada (Consolas), ajustada al contenido y con
+salto de línea si falta ancho. El resto de la explicación conserva la fuente habitual.
+Este formato también se aplica a informes existentes que ya contengan esas líneas.
+La vista omite las líneas en blanco de esos avisos y conserva únicamente el espaciado normal
+entre las frases y el ejemplo, sin modificar el informe guardado.
+Las insignias de severidad del informe conservan el ancho necesario para mostrar
+`ERROR`, `WARNING` o `INFO` completos; los mensajes largos se ajustan en el espacio restante.
 
 También se recuerdan el proveedor LLM y el modelo seleccionados. Al retomar, se consulta de
 nuevo el catálogo del proveedor y solo se restaura el modelo si sigue disponible; si no,

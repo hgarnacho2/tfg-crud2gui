@@ -162,6 +162,35 @@ public final class WorkflowFileHashes {
     }
 
     /**
+     * Registra una nueva referencia de una entrada utilizada en una generacion correcta.
+     * Conserva el aviso si el archivo ya difiere del contenido utilizado.
+     *
+     * @param file archivo de entrada
+     * @param hash SHA-256 del contenido realmente utilizado
+     * @throws IOException si no puede comprobarse el archivo actual
+     */
+    public void recordGenerationInput(Path file, String hash) throws IOException {
+        if (file == null || hash == null || !hash.matches("[0-9a-f]{64}")) {
+            throw new IllegalArgumentException("La entrada y su huella SHA-256 deben ser validas.");
+        }
+        Path normalized = normalize(file);
+        String currentHash = calculate(normalized);
+        Set<Path> changes = new LinkedHashSet<>(changedFiles);
+        if (hash.equals(currentHash)) {
+            changes.remove(normalized);
+        } else {
+            changes.add(normalized);
+        }
+        hashes.put(normalized, hash);
+        changedFiles = Set.copyOf(changes);
+    }
+
+    /** Calcula la huella de un texto UTF-8 tal como se cargo para una generacion. */
+    public static String calculateUtf8(String text) {
+        return HexFormat.of().formatHex(newSha256().digest(text.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    /**
      * Indica si la última comparación detectó que una ruta difiere de su huella guardada.
      *
      * <p>El resultado no se calcula en esta consulta: depende de una llamada previa y

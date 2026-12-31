@@ -157,7 +157,7 @@ public final class ModelValidator {
         }
 
         if (options.collectionOperations()) {
-            validateCollectionOperations(collectionOperations, expectedTypes, actualTypes, findings);
+            validateCollectionOperations(collectionOperations, expectedTypes, actualTypes, actual.relations(), findings);
         }
         if (options.relationships()) {
             compareRelations(expected.relations(), actual.relations(), entryPoints, actualTypes.keySet(), optionalTypes,
@@ -418,7 +418,7 @@ public final class ModelValidator {
         * Indica si un metodo implementado satisface una operacion implicita de una coleccion del tipo.
      * @param expectedOwner tipo cuyo modelo declara el atributo de coleccion
      * @param method metodo implementado que se clasifica
-     * @param actualTypes tipos implementados, usados para resolver el tipo del elemento y sus claves
+     * @param actualTypes tipos implementados, usados para localizar el atributo contenedor
      * @param requirements operaciones de coleccion exigidas
      * @return {@code true} si el metodo cumple alguna operacion requerida por una coleccion del tipo
      */
@@ -432,7 +432,7 @@ public final class ModelValidator {
             FieldInfo field = actualOwner.fields().stream()
                     .filter(candidate -> candidate.name().equals(requirement.field())).findFirst().orElse(null);
             if (field != null && satisfiesCollectionOperation(method, requirement.operation(),
-                    field.name(), field.type(), actualTypes)) return true;
+                    field.name(), field.type())) return true;
         }
         return false;
     }
@@ -768,11 +768,13 @@ public final class ModelValidator {
      * @param requirements operaciones de alta/baja exigidas
      * @param expectedTypes tipos del modelo esperado
      * @param actualTypes tipos extraidos de la implementacion
+     * @param actualRelations relaciones extraidas, usadas para describir la multiplicidad del contenedor
      * @param findings lista donde se agregan operaciones ausentes
      */
     private static void validateCollectionOperations(List<CollectionOperationRequirement> requirements,
                                                      Map<String, TypeInfo> expectedTypes,
                                                      Map<String, TypeInfo> actualTypes,
+                                                     List<Relation> actualRelations,
                                                      List<Finding> findings) {
         for (CollectionOperationRequirement requirement : requirements) {
             String ownerKey = typeKey(requirement.owner());
@@ -789,19 +791,107 @@ public final class ModelValidator {
             TypeRef collectionType = actualField.type();
             boolean present = actualOwner.methods().stream()
                     .anyMatch(method -> satisfiesCollectionOperation(method, requirement.operation(),
-                            requirement.field(), collectionType, actualTypes));
+                            requirement.field(), collectionType));
             if (!present) {
                 String path = requirement.owner() + "." + requirement.field() + "." + requirement.operation();
+                if (!isMapType(collectionType)) {
+                    add(findings, Severity.ERROR, "MISSING_COLLECTION_OPERATION", path,
+                            missingCollectionOperationMessage(requirement, collectionType, actualTypes, actualRelations));
+                    continue;
+                }
                 add(findings, Severity.ERROR, "MISSING_COLLECTION_OPERATION", path,
-                        "El código Java no contiene un método público que "
+                        "No se reconoce un método público compatible que "
                                 + (requirement.operation().equals("add")
-                                        ? isMapType(collectionType) ? "inserte una entrada directamente en el mapa. Sin este método, el CRUD no podrá crear nuevas entradas en el mapa."
-                                                : "añada elementos directamente a la colección. Sin este método, el CRUD no podrá crear nuevas entradas en la colección."
-                                        : isMapType(collectionType) ? "elimine una entrada directamente del mapa. sin este método, el CRUD no podrá eliminar entradas del mapa."
-                                                : "elimine elementos directamente de la colección. Sin este método, el CRUD no podrá eliminar elementos de la colección.")
-                                + ".");
+                                        ? "inserte una entrada directamente en el mapa. Sin este método, el CRUD no podrá crear nuevas entradas en el mapa."
+                                        : "elimine una entrada directamente del mapa. Sin este método, el CRUD no podrá eliminar entradas del mapa."
+                                                + "\nEl método de baja debe recibir como único parámetro un objeto de tipo "
+                                                + typeName(collectionElement(collectionType))
+                                                + " (valor almacenado) y eliminar directamente la entrada del mapa "
+                                                + requirement.field() + ". Puede utilizar su clave internamente,"
+                                                + " pero recibir solo la clave no satisface este requisito."));
             }
         }
+    }
+
+    /**
+     * Construye el aviso de ausencia de un método de alta o baja compatible para un atributo contenedor.
+     *
+     * <p>Solo describe una relación cuando el elemento es un tipo del proyecto presente en la
+     * implementación y existe una relación extraída que coincida en origen, destino y atributo.
+     * En ese caso describe las clases, el atributo y la multiplicidad de la primera coincidencia.
+     * Traduce {@code *} y {@code 0..*} a {@code 0..N}, y {@code 1..*} a {@code 1..N};
+     * conserva los demás valores e indica «no determinada» si no hay información disponible.
+     * Sin esa evidencia, describe únicamente el atributo contenedor y el tipo de sus elementos.</p>
+     *
+     * <p>Explica que falta soporte para añadir o eliminar vínculos entre objetos, o elementos del
+     * contenedor, sin sugerir que falta la relación estructural. Incluye un ejemplo de método público
+     * que recibe un elemento y modifica directamente el contenedor. Los métodos que reciben
+     * únicamente un identificador no satisfacen el requisito de baja. Solo genera el mensaje:
+     * no crea, selecciona ni ejecuta el método mostrado.</p>
+     *
+     * @param requirement requisito de alta o baja que identifica la clase propietaria y el atributo
+     * @param collectionType tipo del contenedor, utilizado para obtener el tipo de sus elementos
+     * @param actualTypes tipos extraídos del proyecto, usados para comprobar el destino de la relación
+     * @param actualRelations relaciones extraídas del código Java, usadas para consultar la multiplicidad
+     * @return mensaje con el contexto de la relación o del contenedor, el requisito y el ejemplo de operación
+     */
+    private static String missingCollectionOperationMessage(CollectionOperationRequirement requirement,
+                                                            TypeRef collectionType, Map<String, TypeInfo> actualTypes,
+                                                            List<Relation> actualRelations) {
+        TypeRef element = collectionElement(collectionType);
+        String elementType = typeName(element);
+        Relation implementedRelation = element.projectType() && actualTypes.containsKey(typeKey(element.name()))
+                ? actualRelations.stream()
+                .filter(relation -> typeKey(relation.from()).equals(typeKey(requirement.owner()))
+                        && typeKey(relation.to()).equals(typeKey(element.name()))
+                        && requirement.field().equals(relation.via()))
+                .findFirst().orElse(null) : null;
+        String context;
+        if (implementedRelation != null) {
+            String multiplicity = implementedRelation.multiplicity() == null
+                    ? "" : implementedRelation.multiplicity().strip();
+            multiplicity = switch (multiplicity) {
+                case "" -> "no determinada";
+                case "*", "0..*" -> "0..N";
+                case "1..*" -> "1..N";
+                default -> multiplicity;
+            };
+            context = "La clase " + requirement.owner() + " implementa una relación de multiplicidad " + multiplicity
+                    + " con la clase " + elementType + ", mediante el atributo " + requirement.field()
+                    + ", que actúa como contenedor de elementos de dicha clase.";
+        } else {
+            context = "La clase " + requirement.owner() + " declara el atributo " + requirement.field()
+                    + ", que actúa como contenedor de elementos de tipo " + elementType + ".";
+        }
+        if (requirement.operation().equals("remove")) {
+            String operation = implementedRelation != null
+                    ? "eliminar vínculos entre objetos mediante este atributo"
+                    : "eliminar elementos de este atributo contenedor";
+            return context
+                    + "\n\nNo se ha encontrado un método compatible para eliminar objetos de ese atributo contenedor,"
+                    + " por lo que el CRUD no podrá " + operation + "."
+                    + "\n\nPara poder " + operation + ", debe existir un método público de instancia que reciba"
+                    + " como único parámetro un objeto de la clase " + elementType
+                    + " y lo elimine directamente del contenedor."
+                    + "\n\nEjemplo: public boolean remove" + elementType + "(" + elementType + " elemento) { return "
+                    + requirement.field() + ".remove(elemento); }"
+                    + "\nPuedes tener otros métodos que eliminen objetos de ese contenedor de otras formas,"
+                    + " pero el CRUD automático necesita que exista un método con estas características para poder "
+                    + operation + ".";
+        }
+        String operation = implementedRelation != null
+                ? "añadir vínculos entre objetos mediante este atributo"
+                : "añadir elementos a este atributo contenedor";
+        return context
+                + "\n\nNo se ha encontrado un método compatible para añadir objetos a ese atributo contenedor,"
+                + " por lo que el CRUD no podrá " + operation + "."
+                + "\n\nPara poder " + operation + ", debe existir un método público que reciba como único"
+                + " parámetro un objeto de la clase " + elementType + " y lo añada al contenedor."
+                + "\n\nEjemplo: public void add" + elementType + "(" + elementType + " elemento) { "
+                + requirement.field() + ".add(elemento); }"
+                + "\nPuedes tener otros métodos que añadan objetos a ese contenedor de otras formas,"
+                + " pero el CRUD automático necesita que exista un método con estas características para"
+                + " poder " + operation + ". Este método se usará por defecto para añadir elementos a la colección.";
     }
 
     /**
@@ -818,16 +908,15 @@ public final class ModelValidator {
      * @param method metodo implementado que se evalua
      * @param operation operacion requerida: {@code add} o {@code remove}
      * @param collectionType tipo declarado para la coleccion del atributo
-     * @param actualTypes tipos implementados, usados para resolver campos identificadores
      * @return {@code true} si la firma es compatible y el cuerpo modifica directamente el atributo
      */
     private static boolean satisfiesCollectionOperation(MethodInfo method, String operation, String collectionField,
-                                                        TypeRef collectionType, Map<String, TypeInfo> actualTypes) {
+                                                        TypeRef collectionType) {
         if (!isMutableCollection(collectionType) || method.visibility() != Visibility.PUBLIC
                 || method.modifiers().contains(Modifier.STATIC)) {
             return false;
         }
-        if (!satisfiesCollectionOperationSignature(method, operation, collectionType, actualTypes)) {
+        if (!satisfiesCollectionOperationSignature(method, operation, collectionType)) {
             return false;
         }
         return method.collectionOperations().stream()
@@ -838,28 +927,24 @@ public final class ModelValidator {
     /**
      * Comprueba que los parámetros del método envoltorio son compatibles con la operación requerida.
      *
-     * <p>Para colecciones exige un elemento al añadir y un elemento o identificador válido al eliminar.
+     * <p>Para colecciones exige un único elemento tanto al añadir como al eliminar.
      * Para mapas delega la comprobación de clave y valor a {@link #satisfiesMapOperationSignature}.</p>
      *
      * @param method método público candidato
      * @param operation operación requerida: {@code add} o {@code remove}
      * @param collectionType tipo declarado de la colección
-     * @param actualTypes tipos implementados, usados para resolver identificadores de elementos
      * @return {@code true} si el número y los tipos de parámetros son compatibles
      */
     private static boolean satisfiesCollectionOperationSignature(MethodInfo method, String operation,
-                                                                 TypeRef collectionType,
-                                                                 Map<String, TypeInfo> actualTypes) {
+                                                                 TypeRef collectionType) {
         if (isMapType(collectionType)) {
-            return satisfiesMapOperationSignature(method, operation, collectionType, actualTypes);
+            return satisfiesMapOperationSignature(method, operation, collectionType);
         }
         if (method.parameters().size() != 1) return false;
         TypeRef elementType = collectionElement(collectionType);
         TypeRef parameterType = method.parameters().get(0).type();
-        if (operation.equals("add")) {
-            return typeName(parameterType).equals(typeName(elementType));
-        }
-        return operation.equals("remove") && acceptsElementOrKey(parameterType, elementType, actualTypes);
+        return (operation.equals("add") || operation.equals("remove"))
+                && typeName(parameterType).equals(typeName(elementType));
     }
 
     /**
@@ -903,12 +988,12 @@ public final class ModelValidator {
     /**
      * Comprueba la firma del método público que ofrece el alta o la baja de una entrada del mapa.
      *
-     * <p>El método de alta puede aceptar el valor o la pareja clave-valor; la baja acepta la clave,
-     * el valor o uno de sus identificadores. La llamada directa a {@code put} o {@code remove} se
+     * <p>El método de alta puede aceptar el valor o la pareja clave-valor; la baja acepta únicamente
+     * el valor almacenado, aunque utilice su clave internamente. La llamada directa a {@code put} o {@code remove} se
      * comprueba por separado.</p>
      */
     private static boolean satisfiesMapOperationSignature(MethodInfo method, String operation,
-                                                           TypeRef mapType, Map<String, TypeInfo> actualTypes) {
+                                                           TypeRef mapType) {
         if (mapType.arguments().size() < 2) return false;
         TypeRef keyType = mapType.arguments().get(0);
         TypeRef valueType = mapType.arguments().get(1);
@@ -924,8 +1009,7 @@ public final class ModelValidator {
             return false;
         }
         TypeRef parameterType = method.parameters().get(0).type();
-        return typeName(parameterType).equals(typeName(keyType))
-                || acceptsElementOrKey(parameterType, valueType, actualTypes);
+        return typeName(parameterType).equals(typeName(valueType));
     }
 
     private static boolean isListType(TypeRef type) {
@@ -943,35 +1027,6 @@ public final class ModelValidator {
 
     private static boolean isDequeType(TypeRef type) {
         return type != null && DEQUE_TYPES.contains(typeKey(type.name()));
-    }
-
-    /**
-        * Comprueba si un parametro representa el elemento o una de sus claves identificadoras.
-     * @param parameterType tipo del parametro del metodo de baja
-     * @param elementType tipo almacenado por la coleccion
-     * @param actualTypes tipos implementados, para resolver atributos como id o email
-     * @return {@code true} si el parametro coincide con el elemento o con un campo identificador
-     */
-    private static boolean acceptsElementOrKey(TypeRef parameterType, TypeRef elementType,
-                                                Map<String, TypeInfo> actualTypes) {
-        if (typeName(parameterType).equals(typeName(elementType))) return true;
-        String elementId = elementType.qualifiedName() == null ? elementType.name() : elementType.qualifiedName();
-        TypeInfo element = actualTypes.get(typeKey(elementId));
-        if (element == null) return false;
-        return element.fields().stream()
-                .filter(field -> isIdentityField(field.name()))
-                .anyMatch(field -> typeName(field.type()).equals(typeName(parameterType)));
-    }
-
-    /**
-        * Clasifica nombres convencionales de campos que identifican un elemento.
-     * @param fieldName nombre del campo candidato
-     * @return {@code true} para id, email, uuid, key y equivalentes
-     */
-    private static boolean isIdentityField(String fieldName) {
-        String normalized = fieldName.toLowerCase(java.util.Locale.ROOT);
-        return normalized.equals("id") || normalized.equals("email") || normalized.equals("correo")
-                || normalized.equals("uuid") || normalized.equals("key") || normalized.equals("clave");
     }
 
     /**

@@ -99,8 +99,8 @@ public final class StudentContextSection extends Section {
         codeLaneDescription.setId("student-context-code-lane-description");
         codeLaneDescription.getStyleClass().add("student-context-lane-description");
         addStage(codeLane, "code-folder", "Clases de código Java", "CARPETA",
-                workflow.getSelectedCodeFolder(), "Todavía no se ha seleccionado una carpeta.");
-        Path generatedModel = workflow.getGeneratedCodeModel();
+                workflow.getRecordedCodeFolder(), "Todavía no se ha seleccionado una carpeta.");
+        Path generatedModel = workflow.getRecordedCodeModel();
         Path selectedModel = selectedJavaModel();
         boolean manualModel = workflow.isJavaModelManual() && selectedModel != null;
         Path displayedModel = manualModel ? selectedModel : generatedModel;
@@ -109,9 +109,7 @@ public final class StudentContextSection extends Section {
                 "Todavía no se ha generado ni seleccionado un modelo.", null);
         if (displayedModel != null) {
             addStageBadge(codeModel, "code-model", manualModel ? "SELECCIONADO" : "GENERADO");
-            // Añade la insignia de huella y la insignia de archivo no disponible si corresponde
             addStageHashBadge(codeModel, "code-model", displayedModel);
-            addUnavailableNotice(codeModel, displayedModel);
         }
         if (manualModel && generatedModel != null && !generatedModel.equals(selectedModel)) {
             codeModel.getChildren().add(UiComponents.contextSecondaryFile(
@@ -119,7 +117,7 @@ public final class StudentContextSection extends Section {
                 workflow.getFileHash(generatedModel), workflow.isFileChanged(generatedModel)));
         }
         codeLane.getChildren().add(codeModel);
-        Path validationReport = workflow.getValidationReport();
+        Path validationReport = workflow.getRecordedValidationReport();
         VBox validation = stage("validation-report", "Validación del modelo", "INFORME JSON",
             validationReport, "Todavía no se ha generado el informe.", null);
         if (validationReport != null) {
@@ -150,7 +148,6 @@ public final class StudentContextSection extends Section {
                 addStageBadge(reference, "valid-model", "SELECCIONADO");
             }
             addStageHashBadge(reference, "valid-model", referenceModel);
-            addUnavailableNotice(reference, referenceModel);
         }
         referenceLane.getChildren().add(reference);
 
@@ -318,13 +315,13 @@ public final class StudentContextSection extends Section {
      * Obtiene el modelo Java que debe mostrarse en la vista.
      *
      * <p>Si la selección es manual, devuelve la ruta registrada incluso si ya no está disponible,
-     * para que el diagrama pueda señalarla. En otro caso utiliza la sugerencia disponible del
-     * contexto.</p>
+     * para que el diagrama pueda señalarla. En otro caso utiliza la referencia al último
+     * modelo generado, aunque el archivo ya no esté disponible.</p>
      *
      * @return ruta del modelo seleccionado o sugerido, o {@code null} si no hay ninguna
      */
     private Path selectedJavaModel() {
-        return workflow.isJavaModelManual() ? workflow.getRecordedJavaModel() : workflow.getSelectedJavaModel();
+        return workflow.isJavaModelManual() ? workflow.getRecordedJavaModel() : workflow.getRecordedCodeModel();
     }
 
     /**
@@ -362,29 +359,20 @@ public final class StudentContextSection extends Section {
      * @param file ruta del archivo o carpeta cuya huella se consulta
      */
     private void addStageHashBadge(VBox stage, String id, Path file) {
+        HBox header = (HBox) stage.getChildren().get(0);
+        Node unavailable = header.lookup("#student-context-stage-" + id + "-unavailable");
+        header.getChildren().remove(unavailable);
         String hash = workflow.getFileHash(file);
         if (hash != null) {
-            HBox header = (HBox) stage.getChildren().get(0);
             header.getChildren().add(UiComponents.contextFileHashBadge(
                 "student-context-stage-" + id + "-hash", hash));
         }
         if (workflow.isFileChanged(file)) {
-            HBox header = (HBox) stage.getChildren().get(0);
             header.getChildren().add(UiComponents.contextFileChangedBadge(
                 "student-context-stage-" + id + "-changed"));
         }
-    }
-
-    /**
-     * Añade una indicación de indisponibilidad cuando la ruta no apunta a un archivo regular y
-     * legible.
-     *
-     * @param stage etapa que recibirá el aviso
-     * @param file ruta del archivo que se comprobará
-     */
-    private void addUnavailableNotice(VBox stage, Path file) {
-        if (!Files.isRegularFile(file) || !Files.isReadable(file)) {
-            stage.getChildren().add(UiComponents.contextUnavailableLabel());
+        if (unavailable != null) {
+            header.getChildren().add(unavailable);
         }
     }
 
@@ -436,6 +424,11 @@ public final class StudentContextSection extends Section {
         block.getStyleClass().add("workflow-context-stage");
         if (file == null) {
             block.getStyleClass().add("workflow-context-stage-pending");
+        } else if (!("CARPETA".equals(type) ? Files.isDirectory(file) : Files.isRegularFile(file))
+                || !Files.isReadable(file)) {
+            Label unavailable = UiComponents.contextUnavailableLabel();
+            unavailable.setId("student-context-stage-" + id + "-unavailable");
+            header.getChildren().add(unavailable);
         }
         if (details != null) {
             block.getChildren().add(details);
