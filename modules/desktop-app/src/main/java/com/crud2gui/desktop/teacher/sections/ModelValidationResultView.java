@@ -43,6 +43,13 @@ final class ModelValidationResultView extends VBox {
         boolean readyForCrud = report.path("readyForCrud").asBoolean();
         ValidationStatus status = report.has("valid")
                 ? ValidationStatus.fromReport(valid, readyForCrud) : ValidationStatus.UNKNOWN;
+        if (valid && (report.path("sourceProvenance").isObject()
+                && !"VERIFIED".equals(report.path("sourceProvenance").path("status").asText())
+                || report.path("findings").isArray() && java.util.stream.StreamSupport
+                    .stream(report.path("findings").spliterator(), false)
+                    .anyMatch(finding -> finding.path("code").asText().startsWith("SOURCE_PROVENANCE_")))) {
+            status = ValidationStatus.PROVENANCE_UNVERIFIED;
+        }
         // Presenta el resultado, la procedencia y el resumen antes del detalle de decisiones y hallazgos.
         //Obtiene la lista de nodos y añade los elementos de la lista al VBox principal.
         getChildren().addAll(outcome(valid, status), sourceProvenance(report.path("sourceProvenance")),

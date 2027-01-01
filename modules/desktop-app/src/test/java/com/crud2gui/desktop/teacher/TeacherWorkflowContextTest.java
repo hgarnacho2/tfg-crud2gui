@@ -23,6 +23,33 @@ class TeacherWorkflowContextTest {
     Path directory;
 
     @Test
+    void persistsReviewHashAndInvalidatesItWhenValidationChanges() throws Exception {
+        Path state = directory.resolve("workflow.json");
+        Path report = Files.writeString(directory.resolve("report.json"), "{}");
+        Path review = Files.writeString(directory.resolve("review.json"), "original");
+        TeacherWorkflowContext context = new TeacherWorkflowContext(state);
+        context.recordValidationReport(report, ValidationStatus.PENDING_REVIEW);
+        context.recordCrudReview(review);
+        String hash = context.getFileHash(review);
+        context.recordValidationReport(report, ValidationStatus.PENDING_REVIEW);
+        assertEquals(review, context.getRecordedCrudReview());
+        Files.writeString(review, "changed");
+        TeacherWorkflowContext restored = new TeacherWorkflowContext(state);
+        assertEquals(review, restored.getRecordedCrudReview());
+        assertEquals(hash, restored.getFileHash(review));
+        assertTrue(restored.isFileChanged(review));
+        Files.writeString(report, "{\"changed\":true}");
+        restored.recordValidationReport(report, ValidationStatus.PENDING_REVIEW);
+        assertNull(restored.getRecordedCrudReview());
+        assertNull(new TeacherWorkflowContext(state).getRecordedCrudReview());
+        assertTrue(Files.exists(review));
+        Path replacement = Files.writeString(directory.resolve("replacement.json"), "{}");
+        restored.recordCrudReview(replacement);
+        restored.recordValidationReport(report, ValidationStatus.PENDING_REVIEW);
+        assertEquals(replacement, restored.getRecordedCrudReview());
+    }
+
+    @Test
     void persistsSuggestionsAndManualValidationSelections() throws Exception {
         Path stateFile = directory.resolve("workflow.json");
         Path extracted = Files.writeString(directory.resolve("statement.txt"), "statement");
@@ -56,7 +83,7 @@ class TeacherWorkflowContextTest {
         assertEquals(generated, restored.getGeneratedStatementModel());
         assertEquals(inferred, restored.getSelectedInferredModel());
         assertEquals(validationReport, restored.getValidationReport());
-        assertEquals(ValidationStatus.PENDING_REVIEW, restored.getValidationStatus());
+        assertEquals(ValidationStatus.PROVENANCE_UNVERIFIED, restored.getValidationStatus());
         assertEquals(prompt, restored.getSelectedPromptFile());
         assertEquals("fake-provider", restored.getSelectedModelProviderId());
         assertEquals("fake-model", restored.getSelectedModelId());
@@ -208,7 +235,7 @@ class TeacherWorkflowContextTest {
 
         Files.writeString(source, "class Example { int changed; }");
 
-        assertEquals(ValidationStatus.PENDING_REVIEW, context.getValidationStatus());
+        assertEquals(ValidationStatus.PROVENANCE_UNVERIFIED, context.getValidationStatus());
     }
 
     @Test

@@ -157,8 +157,16 @@
     -fx-background-color: #087e65;
 }
 
+.workflow-validation-status-crud-review-complete .workflow-validation-status-icon {
+    -fx-background-color: #087e65;
+}
+
 .workflow-validation-status-pending-review .workflow-validation-status-icon {
     -fx-background-color: #FFA500;
+}
+
+.workflow-validation-status-provenance-unverified .workflow-validation-status-icon {
+    -fx-background-color: #b42318;
 }
 
 .workflow-validation-status-invalid .workflow-validation-status-icon {

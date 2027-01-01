@@ -18,6 +18,7 @@ import com.github.javaparser.ast.body.Parameter;
 import com.github.javaparser.ast.body.TypeDeclaration;
 import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.expr.AssignExpr;
+import com.github.javaparser.ast.expr.ConditionalExpr;
 import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.expr.FieldAccessExpr;
 import com.github.javaparser.ast.expr.MethodCallExpr;
@@ -39,8 +40,9 @@ import java.util.Set;
  * obtener relaciones de herencia, realizacion, asociacion y composicion.</p>
  *
  * <p>Las relaciones por atributo incluyen una multiplicidad estimada, evidencias y un nivel de
- * confianza. La creacion con {@code new}, las asignaciones desde parametros y los setters aportan
- * indicios estructurales: son heuristicas, no una demostracion del ciclo de vida de los objetos.
+ * confianza. La creacion con {@code new} propone composicion solo si no se detecta que el objeto
+ * tambien se recibe por parametro; ante la duda se propone asociacion. Son heuristicas, no una
+ * demostracion del ciclo de vida de los objetos.
  * Los destinos enumerados se representan como asociaciones, incluso si hay indicios de creacion.</p>
  *
  * <p>{@link ProjectParser} invoca este analizador despues de extraer los tipos y reune las relaciones
@@ -53,6 +55,11 @@ final class RelationAnalyzer {
             "ArrayList", "LinkedList", "Vector", "Stack", "HashSet", "LinkedHashSet",
             "TreeSet", "HashMap", "LinkedHashMap", "TreeMap", "ConcurrentMap",
             "ConcurrentHashMap");
+
+    /** Llamadas sobre un atributo que incorporan a el los objetos recibidos como argumento. */
+    private static final Set<String> INSERTIONS = Set.of(
+            "add", "addAll", "addFirst", "addLast", "offer", "offerFirst", "offerLast",
+            "push", "put", "putIfAbsent", "set");
 
     /** Resolutor que identifica referencias a tipos del proyecto usando el indice y el contexto. */
     private final TypeResolver resolver;
@@ -100,9 +107,7 @@ final class RelationAnalyzer {
                     RelationKind kind = target != null && target.kind() == TypeKind.ENUM
                         ? RelationKind.ASSOCIATION : fieldKind(evidence);
                     String multiplicity = multiplicity(field.type());
-                        Confidence confidence = kind == RelationKind.ASSOCIATION ? Confidence.LOW
-                            : evidence.createdWithNew() && evidence.assignedFromParameter()
-                                ? Confidence.MEDIUM : Confidence.HIGH;
+                    Confidence confidence = kind == RelationKind.ASSOCIATION ? Confidence.LOW : Confidence.HIGH;
                     add(relations, new Relation(kind, owner.id(), targetId, field.name(), multiplicity,
                             confidence, evidence));
                 }
@@ -270,10 +275,12 @@ final class RelationAnalyzer {
         }
         for (MethodCallExpr call : body.findAll(MethodCallExpr.class)) {
             if (call.getScope().isEmpty() || !scopeName(call.getScope().get()).equals(fieldName)) continue;
+            // Consultas y borrados como contains o remove no incorporan objetos de fuera.
+            boolean insertion = INSERTIONS.contains(call.getNameAsString());
             for (Expression argument : call.getArguments()) {
                 Origins origins = origins(argument, context, parameterTypes, localOrigins);
                 created |= matchesTarget(origins.created(), targetId, typesById);
-                assigned |= origins.parameters().contains(targetId);
+                assigned |= insertion && origins.parameters().contains(targetId);
             }
         }
         return new BodyEvidence(created, assigned, exposed);
@@ -299,13 +306,40 @@ final class RelationAnalyzer {
                 origins.parameters().addAll(local.parameters());
             }
         }
+        for (Expression passed : passedThrough(expression, context)) {
+            origins.parameters().addAll(origins(passed, context, parameterTypes, localOrigins).parameters());
+        }
         return origins;
+    }
+
+    /**
+     * Obtiene las subexpresiones cuyos objetos conserva una expresion: ramas de un condicional,
+     * argumentos de una coleccion externa nueva, y de {@code copyOf} o {@code requireNonNull}.
+     *
+     * @param expression expresion que se inspecciona
+     * @param context contexto para distinguir los tipos del proyecto
+     * @return subexpresiones; vacio si no se reconoce ninguno de esos casos
+     */
+    private List<Expression> passedThrough(Expression expression, ResolutionContext context) {
+        if (expression instanceof ConditionalExpr conditional) {
+            return List.of(conditional.getThenExpr(), conditional.getElseExpr());
+        }
+        if (expression instanceof ObjectCreationExpr creation
+                && !resolver.resolve(creation.getType(), context).projectType()) {
+            return creation.getArguments();
+        }
+        if (expression instanceof MethodCallExpr call
+                && (call.getNameAsString().equals("copyOf") || call.getNameAsString().equals("requireNonNull"))) {
+            return call.getArguments();
+        }
+        return List.of();
     }
 
     /**
      * Recoge tipos del proyecto presentes en las expresiones de creacion encontradas.
      *
-     * <p>Incluye los argumentos genericos del tipo creado; no evalua la expresion.</p>
+     * <p>Solo cuenta el tipo instanciado: sus argumentos genericos no crean objetos. No evalua la
+     * expresion.</p>
      *
      * @param expression expresion cuyo subarbol se recorre en busca de {@code new}
      * @param context contexto para resolver los tipos de las creaciones
@@ -314,7 +348,8 @@ final class RelationAnalyzer {
     private Set<String> createdTypes(Expression expression, ResolutionContext context) {
         Set<String> targets = new LinkedHashSet<>();
         for (ObjectCreationExpr creation : expression.findAll(ObjectCreationExpr.class)) {
-            targets.addAll(projectTypes(resolver.resolve(creation.getType(), context)));
+            TypeRef created = resolver.resolve(creation.getType(), context);
+            if (created.projectType() && created.qualifiedName() != null) targets.add(created.qualifiedName());
         }
         return targets;
     }
@@ -360,13 +395,14 @@ final class RelationAnalyzer {
     }
 
     /**
-     * Propone composicion si hay indicios de creacion con {@code new}; en otro caso, asociacion.
+     * Criterio conservador: propone composicion solo si el propietario crea el objeto con
+     * {@code new} y no se detecta que tambien lo reciba por parametro; en otro caso, asociacion.
      *
      * @param evidence evidencias acumuladas para un atributo y un destino
      * @return clase de relacion propuesta, sin aplicar la excepcion de los destinos enumerados
      */
     private static RelationKind fieldKind(Evidence evidence) {
-        if (evidence.createdWithNew()) return RelationKind.COMPOSITION;
+        if (evidence.createdWithNew() && !evidence.assignedFromParameter()) return RelationKind.COMPOSITION;
         return RelationKind.ASSOCIATION;
     }
 

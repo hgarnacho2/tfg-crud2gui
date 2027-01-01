@@ -1,5 +1,6 @@
 package com.crud2gui.desktop.workflow;
 
+import java.io.IOException;
 import java.nio.file.Path;
 
 /**
@@ -166,4 +167,18 @@ public interface WorkflowContext {
     default ValidationStatus getValidationStatus() {
         return getValidationReport() == null ? ValidationStatus.NOT_VALIDATED : ValidationStatus.UNKNOWN;
     }
+
+    /** Comprueba que fuentes y modelos corresponden al informe de validación vigente. */
+    default boolean hasCurrentValidationProvenance() {
+        return false;
+    }
+
+    /** Identificador estable y no identificativo del contexto para aislar sus revisiones CRUD. */
+    String getReviewScope();
+
+    /** Ruta histórica de la revisión CRUD, incluso cuando el archivo ya no esté disponible. */
+    Path getRecordedCrudReview();
+
+    /** Registra y persiste una revisión CRUD guardada y su huella. */
+    void recordCrudReview(Path path) throws IOException;
 }

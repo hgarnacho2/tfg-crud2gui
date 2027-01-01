@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.crud2gui.desktop.workflow.WorkflowContext;
 import com.crud2gui.desktop.workflow.ValidationStatus;
+import com.crud2gui.desktop.workflow.CrudReviewCompletion;
 import com.crud2gui.desktop.workflow.WorkflowFileHashes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -38,7 +39,8 @@ public final class TeacherWorkflowContext implements WorkflowContext {
 
     /** Archivo JSON donde se guarda el contexto de esta instancia. */
     private final Path stateFile;
-    private final WorkflowFileHashes fileHashes = new WorkflowFileHashes();
+    /** Huellas de los archivos referenciados, usadas para detectar cambios posteriores. */
+    private WorkflowFileHashes fileHashes = new WorkflowFileHashes();
     /** PDF de origen de la etapa de tratamiento del enunciado. */
     private Path statementPdf;
     /** Carpeta fuente del último análisis de código Java. */
@@ -51,6 +53,7 @@ public final class TeacherWorkflowContext implements WorkflowContext {
     private Path filteredText;
     /** Último modelo generado desde el enunciado, todavía no confirmado. */
     private Path generatedStatementModel;
+    /** Origen del modelo del enunciado: local, generado por LLM o desconocido ({@code null}). */
     private Boolean statementModelLocal;
     /** Último modelo del enunciado validado y confirmado por el usuario. */
     private Path confirmedStatementModel;
@@ -62,6 +65,8 @@ public final class TeacherWorkflowContext implements WorkflowContext {
     private String codeModelContentHash;
     /** Último informe JSON de comparación de modelos. */
     private Path validationReport;
+    /** JSON del modelo revisado para CRUD asociado al informe de validación vigente. */
+    private Path crudReview;
     /** Estado del último informe de validación disponible. */
     private ValidationStatus validationStatus = ValidationStatus.NOT_VALIDATED;
     /** Texto actualmente seleccionado como entrada para la inferencia. */
@@ -123,6 +128,7 @@ public final class TeacherWorkflowContext implements WorkflowContext {
                 || generatedStatementModel != null || confirmedStatementModel != null || codeModel != null
             || selectedPromptFile != null || selectedStatementText != null
                 || selectedJavaModel != null || selectedInferredModel != null || validationReport != null
+                || crudReview != null
                 || selectedModelProviderId != null || selectedModelId != null
                 || statementTextManual || javaModelManual || inferredModelManual;
     }
@@ -132,6 +138,16 @@ public final class TeacherWorkflowContext implements WorkflowContext {
      * No borra los PDF, textos ni modelos existentes en el sistema de archivos.
      */
     public void reset() {
+        resetAndPersist();
+    }
+
+    /**
+     * Limpia el contexto y devuelve si el estado vacío pudo persistirse.
+     * No elimina los archivos asociados a las rutas registradas.
+     *
+     * @return {@code true} si el estado vacío se guardó correctamente
+     */
+    public boolean resetAndPersist() {
         statementPdf = null;
         codeSourceFolder = null;
         selectedPromptFile = null;
@@ -152,7 +168,7 @@ public final class TeacherWorkflowContext implements WorkflowContext {
         statementTextManual = false;
         javaModelManual = false;
         inferredModelManual = false;
-        persist();
+        return persist();
     }
 
     /**
@@ -278,6 +294,11 @@ public final class TeacherWorkflowContext implements WorkflowContext {
         return usable(codeModel);
     }
 
+    /**
+     * Devuelve el último modelo generado desde el código, sin considerar la selección manual.
+     *
+     * @return ruta del modelo o {@code null} si el archivo no está disponible
+     */
     @Override
     public Path getGeneratedCodeModel() {
         return getSuggestedJavaModel();
@@ -316,12 +337,20 @@ public final class TeacherWorkflowContext implements WorkflowContext {
         return usable(generatedStatementModel);
     }
 
-    /** Indica si el modelo del enunciado se cargo desde un archivo local, sin depender del LLM. */
+    /**
+     * Indica si el modelo del enunciado se cargó desde un archivo local, sin depender del LLM.
+     *
+     * @return {@code true} si el modelo es de origen local
+     */
     public boolean isStatementModelLocal() {
         return Boolean.TRUE.equals(statementModelLocal);
     }
 
-    /** Indica si el contexto conserva el origen del modelo del enunciado. */
+    /**
+     * Indica si el contexto conserva el origen del modelo del enunciado.
+     *
+     * @return {@code true} si se sabe si el modelo es local o generado
+     */
     public boolean isStatementModelOriginKnown() {
         return statementModelLocal != null;
     }
@@ -431,6 +460,11 @@ public final class TeacherWorkflowContext implements WorkflowContext {
         }
     }
 
+    /**
+     * Devuelve la carpeta de código fuente registrada si continúa siendo legible.
+     *
+     * @return carpeta fuente o {@code null} si no está disponible
+     */
     @Override
     public Path getSelectedCodeFolder() {
         return codeSourceFolder != null && Files.isDirectory(codeSourceFolder) && Files.isReadable(codeSourceFolder)
@@ -526,6 +560,9 @@ public final class TeacherWorkflowContext implements WorkflowContext {
      * Registra una generacion correcta y la huella del prompt realmente utilizado.
      * No actualiza las referencias de otros archivos ni oculta cambios posteriores del prompt.
      *
+     * @param path archivo JSON generado
+     * @param prompt archivo de prompt utilizado en la generación
+     * @param promptHash huella del prompt en el momento de la generación
      * @throws IOException si no puede comprobarse el prompt actual
      */
     public void recordGeneratedStatementModel(Path path, Path prompt, String promptHash) throws IOException {
@@ -533,11 +570,22 @@ public final class TeacherWorkflowContext implements WorkflowContext {
         recordStatementModel(path, false);
     }
 
-    /** Registra un modelo local pendiente de confirmacion, independiente del prompt y del LLM. */
+    /**
+     * Registra un modelo local pendiente de confirmación, independiente del prompt y del LLM.
+     *
+     * @param path archivo JSON seleccionado
+     */
     public void recordLocalStatementModel(Path path) {
         recordStatementModel(path, true);
     }
 
+    /**
+     * Guarda un modelo del enunciado pendiente de confirmación e invalida el modelo
+     * confirmado y el informe de validación anteriores.
+     *
+     * @param path archivo JSON del modelo, o {@code null}
+     * @param local indica si el modelo procede de un archivo local
+     */
     private void recordStatementModel(Path path, boolean local) {
         generatedStatementModel = normalize(path);
         statementModelLocal = generatedStatementModel == null ? null : local;
@@ -583,11 +631,25 @@ public final class TeacherWorkflowContext implements WorkflowContext {
         recordCodeModel(path, null);
     }
 
+    /**
+     * Registra un modelo generado desde código junto con la huella de sus fuentes.
+     *
+     * @param path archivo JSON generado
+     * @param sourceHash huella del código fuente analizado, o {@code null}
+     */
     @Override
     public void recordCodeModel(Path path, String sourceHash) {
         recordCodeModel(path, sourceHash, null);
     }
 
+    /**
+     * Registra un modelo generado desde código con las huellas que permiten verificar su origen.
+     * Invalida el informe de validación y, sin selección manual, lo propone para validar.
+     *
+     * @param path archivo JSON generado
+     * @param sourceHash huella del código fuente analizado, o {@code null}
+     * @param modelHash huella del JSON generado, o {@code null}
+     */
     @Override
     public void recordCodeModel(Path path, String sourceHash, String modelHash) {
         codeModel = normalize(path);
@@ -600,11 +662,13 @@ public final class TeacherWorkflowContext implements WorkflowContext {
         persist();
     }
 
+    /** @return huella del código fuente usado al extraer el modelo, o {@code null} */
     @Override
     public String getCodeModelSourceHash() {
         return codeModelSourceHash;
     }
 
+    /** @return huella del modelo JSON en el momento de su extracción, o {@code null} */
     @Override
     public String getGeneratedCodeModelHash() {
         return codeModelContentHash;
@@ -634,47 +698,163 @@ public final class TeacherWorkflowContext implements WorkflowContext {
         persist();
     }
 
+    /**
+     * Registra un informe de validación y obtiene su estado a partir del contenido.
+     *
+     * @param path informe JSON, o {@code null} para quitarlo
+     */
     @Override
     public void recordValidationReport(Path path) {
         Path normalized = normalize(path);
         recordValidationReport(normalized, readReportStatus(normalized));
     }
 
+    /**
+     * Registra un informe de validación con el estado indicado y guarda su huella.
+     * Si el informe cambia, descarta la revisión CRUD asociada al anterior.
+     *
+     * @param path informe JSON, o {@code null} para quitarlo
+     * @param status estado resultante de la validación
+     * @throws NullPointerException si hay informe y {@code status} es {@code null}
+     */
     @Override
     public void recordValidationReport(Path path, ValidationStatus status) {
-        validationReport = normalize(path);
+        Path normalized = normalize(path);
+        if (!Objects.equals(validationReport, normalized) || !isRecordedReportUnchanged(normalized)) {
+            crudReview = null;
+        }
+        validationReport = normalized;
         validationStatus = validationReport == null ? ValidationStatus.NOT_VALIDATED
                 : Objects.requireNonNull(status, "status");
+        if (usable(normalized) != null) {
+            try {
+                fileHashes.recordGenerationInput(normalized, WorkflowFileHashes.calculate(normalized));
+            } catch (IOException | RuntimeException exception) {
+                logger.warn("TEACHER_VALIDATION_REPORT_HASH_ERROR | No se pudo registrar la huella del informe.",
+                        exception);
+            }
+        }
         persist();
     }
 
+    /**
+     * Comprueba si el informe conserva el contenido registrado, para mantener la revisión CRUD.
+     *
+     * @param report informe que se comprobará
+     * @return {@code true} si no hay revisión CRUD que proteger o el informe no ha cambiado
+     */
+    private boolean isRecordedReportUnchanged(Path report) {
+        if (crudReview == null) {
+            return true;
+        }
+        try {
+            return report != null && Objects.equals(fileHashes.get(report), WorkflowFileHashes.calculate(report));
+        } catch (IOException | RuntimeException exception) {
+            logger.warn("TEACHER_VALIDATION_REPORT_HASH_ERROR | No se pudo comprobar el informe.", exception);
+            return false;
+        }
+    }
+
+    /** @return informe de validación si sigue disponible, o {@code null} */
     @Override
     public Path getValidationReport() {
         return usable(validationReport);
     }
 
+    /** @return revisión CRUD registrada, sin comprobar su disponibilidad */
+    @Override
+    public Path getRecordedCrudReview() {
+        return crudReview;
+    }
+
+    /**
+     * Registra el modelo revisado para CRUD y su huella.
+     * Si no puede persistirse, restaura la revisión y las huellas anteriores.
+     *
+     * @param path archivo JSON de la revisión CRUD
+     * @throws IOException si el archivo no es legible o no puede registrarse
+     * @throws NullPointerException si {@code path} es {@code null}
+     */
+    @Override
+    public void recordCrudReview(Path path) throws IOException {
+        Path normalized = normalize(Objects.requireNonNull(path, "path"));
+        if (usable(normalized) == null) {
+            throw new IOException("La revisión CRUD no es un archivo legible: " + normalized);
+        }
+        Path previous = crudReview;
+        WorkflowFileHashes previousHashes = fileHashes.copy();
+        crudReview = normalized;
+        try {
+            fileHashes.recordGenerationInput(normalized, WorkflowFileHashes.calculate(normalized));
+            if (fileHashes.isChanged(normalized) || !persist()) {
+                throw new IOException("No se pudo registrar la revisión CRUD en el contexto docente.");
+            }
+        } catch (IOException | RuntimeException exception) {
+            crudReview = previous;
+            fileHashes = previousHashes;
+            throw exception;
+        }
+    }
+
+    /** @return identificador de este contexto, usado para separar sus revisiones CRUD */
+    @Override
+    public String getReviewScope() {
+        return WorkflowFileHashes.calculateUtf8(stateFile.toString());
+    }
+
+    /**
+     * Devuelve la huella registrada de un archivo.
+     *
+     * @param file archivo referenciado
+     * @return huella guardada o {@code null} si no consta
+     */
     @Override
     public String getFileHash(Path file) {
         return fileHashes.get(file);
     }
 
+    /**
+     * Indica si se ha detectado un cambio en un archivo respecto a su huella registrada.
+     *
+     * @param file archivo referenciado
+     * @return {@code true} si el archivo figura como modificado
+     */
     @Override
     public boolean isFileChanged(Path file) {
         return fileHashes.isChanged(file);
     }
 
+    /**
+     * Calcula el estado actual de la validación. Un resultado favorable o pendiente se
+     * degrada si no puede verificarse su origen, o pasa a revisión CRUD completada
+     * cuando se han resuelto las cuestiones pendientes.
+     *
+     * @return estado de validación vigente
+     */
     @Override
     public ValidationStatus getValidationStatus() {
         if (getValidationReport() == null) {
             return ValidationStatus.NOT_VALIDATED;
         }
-        if (validationStatus == ValidationStatus.READY_FOR_CRUD && !hasCurrentSourceProvenance()) {
-            return ValidationStatus.PENDING_REVIEW;
+        if ((validationStatus == ValidationStatus.READY_FOR_CRUD || validationStatus == ValidationStatus.PENDING_REVIEW)
+                && !hasCurrentValidationProvenance()) {
+            return ValidationStatus.PROVENANCE_UNVERIFIED;
+        }
+        if ((validationStatus == ValidationStatus.READY_FOR_CRUD || validationStatus == ValidationStatus.PENDING_REVIEW)
+                && CrudReviewCompletion.isComplete(this, validationReport)) {
+            return ValidationStatus.CRUD_REVIEW_COMPLETE;
         }
         return validationStatus;
     }
 
-    private boolean hasCurrentSourceProvenance() {
+    /**
+     * Comprueba que el informe corresponde a las fuentes Java y a los modelos actuales,
+     * comparando sus rutas y huellas.
+     *
+     * @return {@code true} si el origen está verificado; {@code false} si no coincide o no puede leerse
+     */
+    @Override
+    public boolean hasCurrentValidationProvenance() {
         try {
             JsonNode report = MAPPER.readTree(validationReport.toFile());
             JsonNode provenance = report.path("sourceProvenance");
@@ -683,6 +863,9 @@ public final class TeacherWorkflowContext implements WorkflowContext {
                     || !samePath(provenance.path("sourceFolder").asText(null), codeSourceFolder)
                     || !samePath(provenance.path("generatedModel").asText(null), codeModel)
                     || !samePath(provenance.path("actualModel").asText(null), codeModel)
+                    || !samePath(report.path("actualModel").asText(null), codeModel)
+                    || !samePath(report.path("expectedModel").asText(null), getSelectedInferredModel())
+                    || !Objects.equals(getSelectedJavaModel(), codeModel)
                     || !samePath(provenance.path("expectedModel").asText(null), getSelectedInferredModel())
                     || !Objects.equals(codeModelSourceHash,
                             provenance.path("sourceHashAtExtraction").asText(null))
@@ -703,13 +886,22 @@ public final class TeacherWorkflowContext implements WorkflowContext {
         }
     }
 
+    /**
+     * Compara una ruta textual del informe con una ruta actual, ambas normalizadas.
+     *
+     * @param stored ruta leída del informe
+     * @param current ruta vigente en el contexto
+     * @return {@code true} si ambas existen como valor y coinciden
+     */
     private static boolean samePath(String stored, Path current) {
         return stored != null && current != null
                 && Path.of(stored).toAbsolutePath().normalize().equals(current.toAbsolutePath().normalize());
     }
 
+    /** Descarta el informe, su estado y la revisión CRUD asociada, sin borrar archivos. */
     private void clearValidationReport() {
         validationReport = null;
+        crudReview = null;
         validationStatus = ValidationStatus.NOT_VALIDATED;
     }
 
@@ -731,6 +923,7 @@ public final class TeacherWorkflowContext implements WorkflowContext {
         clearValidationReport();
     }
 
+    /** Invalida los modelos inferidos al cambiar la configuración LLM, salvo que sean locales. */
     private void invalidateStatementModelsForLlmChange() {
         if (!isStatementModelLocal()) {
             invalidateStatementModelsForInputChange();
@@ -773,7 +966,12 @@ public final class TeacherWorkflowContext implements WorkflowContext {
         return path == null ? null : path.toAbsolutePath().normalize();
     }
 
-    /** Normaliza un ID de proveedor o modelo, convirtiendo valores vacíos en {@code null}. */
+    /**
+     * Normaliza un ID de proveedor o modelo, convirtiendo valores vacíos en {@code null}.
+     *
+     * @param id identificador original
+     * @return identificador sin espacios laterales o {@code null}
+     */
     private static String normalizeId(String id) {
         return id == null || id.isBlank() ? null : id.strip();
     }
@@ -824,6 +1022,7 @@ public final class TeacherWorkflowContext implements WorkflowContext {
             codeModelSourceHash = root.path("codeModelSourceHash").asText(null);
             codeModelContentHash = root.path("codeModelContentHash").asText(null);
             validationReport = readPath(root, "validationReport");
+            crudReview = readPath(root, "crudReview");
             validationStatus = readValidationStatus(root);
             selectedStatementText = readPath(root, "selectedStatementText");
             selectedJavaModel = readPath(root, "selectedJavaModel");
@@ -837,7 +1036,7 @@ public final class TeacherWorkflowContext implements WorkflowContext {
             // Detecta cambios en los archivos referenciados desde la última persistencia
             fileHashes.detectChanges(statementPdf, codeSourceFolder, selectedPromptFile, extractedText, filteredText,
                     generatedStatementModel, confirmedStatementModel, codeModel, validationReport,
-                    selectedStatementText, selectedJavaModel, selectedInferredModel);
+                    selectedStatementText, selectedJavaModel, selectedInferredModel, crudReview);
         } catch (IOException | RuntimeException exception) {
             logger.warn("TEACHER_WORKFLOW_STATE_READ_ERROR | No se pudo recuperar el trabajo docente: {}",
                     stateFile, exception);
@@ -856,6 +1055,12 @@ public final class TeacherWorkflowContext implements WorkflowContext {
         return value == null || value.isBlank() ? null : Path.of(value).toAbsolutePath().normalize();
     }
 
+    /**
+     * Recupera el estado de validación persistido y, si no consta, lo obtiene del informe.
+     *
+     * @param root objeto JSON del estado guardado
+     * @return estado leído, o {@link ValidationStatus#UNKNOWN} si el valor no se reconoce
+     */
     private ValidationStatus readValidationStatus(JsonNode root) {
         String stored = root.path("validationStatus").asText(null);
         if (stored != null) {
@@ -868,6 +1073,12 @@ public final class TeacherWorkflowContext implements WorkflowContext {
         return readReportStatus(validationReport);
     }
 
+    /**
+     * Determina el estado de validación a partir del contenido de un informe.
+     *
+     * @param reportFile informe JSON, o {@code null}
+     * @return estado del informe; {@code NOT_VALIDATED} sin informe y {@code UNKNOWN} si no es interpretable
+     */
     private ValidationStatus readReportStatus(Path reportFile) {
         if (reportFile == null) {
             return ValidationStatus.NOT_VALIDATED;
@@ -884,8 +1095,12 @@ public final class TeacherWorkflowContext implements WorkflowContext {
         }
     }
 
-    /** Persiste todas las rutas y opciones mediante reemplazo atómico cuando está disponible. */
-    private void persist() {
+    /**
+     * Persiste todas las rutas y opciones mediante reemplazo atómico cuando está disponible.
+     *
+     * @return {@code true} si el estado se guardó; {@code false} si la escritura falló
+     */
+    private boolean persist() {
         ObjectNode root = MAPPER.createObjectNode();
         root.put("version", VERSION);
         writePath(root, "statementPdf", statementPdf);
@@ -904,6 +1119,7 @@ public final class TeacherWorkflowContext implements WorkflowContext {
         writeString(root, "codeModelSourceHash", codeModelSourceHash);
         writeString(root, "codeModelContentHash", codeModelContentHash);
         writePath(root, "validationReport", validationReport);
+        writePath(root, "crudReview", crudReview);
         root.put("validationStatus", validationStatus.name());
         writePath(root, "selectedStatementText", selectedStatementText);
         writePath(root, "selectedJavaModel", selectedJavaModel);
@@ -918,7 +1134,7 @@ public final class TeacherWorkflowContext implements WorkflowContext {
             // Captura los hashes de los archivos referenciados antes de escribir el estado
             fileHashes.capture(statementPdf, codeSourceFolder, selectedPromptFile, extractedText, filteredText,
                     generatedStatementModel, confirmedStatementModel, codeModel, validationReport,
-                    selectedStatementText, selectedJavaModel, selectedInferredModel);
+                    selectedStatementText, selectedJavaModel, selectedInferredModel, crudReview);
             fileHashes.write(root);
             Files.createDirectories(stateFile.getParent());
             MAPPER.writerWithDefaultPrettyPrinter().writeValue(temporary.toFile(), root);
@@ -928,6 +1144,7 @@ public final class TeacherWorkflowContext implements WorkflowContext {
             } catch (AtomicMoveNotSupportedException exception) {
                 Files.move(temporary, stateFile, StandardCopyOption.REPLACE_EXISTING);
             }
+            return true;
         } catch (IOException | RuntimeException exception) {
             logger.warn("TEACHER_WORKFLOW_STATE_WRITE_ERROR | No se pudo guardar el trabajo docente: {}",
                     stateFile, exception);
@@ -936,6 +1153,7 @@ public final class TeacherWorkflowContext implements WorkflowContext {
             } catch (IOException cleanupException) {
                 logger.debug("No se pudo eliminar el fichero temporal {}", temporary, cleanupException);
             }
+            return false;
         }
     }
 
@@ -954,7 +1172,13 @@ public final class TeacherWorkflowContext implements WorkflowContext {
         }
     }
 
-    /** Escribe una cadena como propiedad JSON o como valor nulo. */
+    /**
+     * Escribe una cadena como propiedad JSON o como valor nulo.
+     *
+     * @param root objeto JSON que recibe la propiedad
+     * @param field nombre de la propiedad
+     * @param value valor que se escribirá
+     */
     private static void writeString(ObjectNode root, String field, String value) {
         if (value == null) {
             root.putNull(field);

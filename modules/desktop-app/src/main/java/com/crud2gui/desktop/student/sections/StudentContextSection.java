@@ -7,6 +7,7 @@ import javafx.geometry.Bounds;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.Parent;
+import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
@@ -46,10 +47,15 @@ import java.util.Objects;
  */
 public final class StudentContextSection extends Section {
 
+    /** Contexto consultado para representar los archivos y el estado del flujo. */
     private final StudentWorkflowContext workflow;
+    /** Capa decorativa que contiene las flechas entre las etapas. */
     private final Pane connectorLayer = new Pane();
+    /** Contenedor de las ramas y etapas del diagrama. */
     private final VBox flowContent = new VBox();
+    /** Etapas indexadas por identificador para calcular los conectores. */
     private final Map<String, VBox> stages = new LinkedHashMap<>();
+    /** Superpone el contenido y los conectores y actualiza sus posiciones al distribuirlos. */
     private final StackPane diagram = new StackPane() {
         /**
          * Distribuye el contenido y actualiza las líneas para que unan las posiciones actuales
@@ -72,6 +78,25 @@ public final class StudentContextSection extends Section {
     public StudentContextSection(StudentWorkflowContext workflow) {
         super("Contexto", "Contexto", "Ficheros asociados al flujo de código y validación.");
         this.workflow = Objects.requireNonNull(workflow, "workflow");
+        initialize();
+    }
+
+    /**
+     * Crea la vista del contexto con una acción de reinicio en la cabecera.
+     *
+     * @param workflow contexto de trabajo del alumno que proporciona rutas, estado y huellas
+     * @param resetButton botón configurado por el panel para reiniciar el contexto
+     * @throws NullPointerException si el contexto o el botón son {@code null}
+     */
+    public StudentContextSection(StudentWorkflowContext workflow, Button resetButton) {
+        super("Contexto", "Contexto", "Ficheros asociados al flujo de código y validación.", resetButton);
+        this.workflow = Objects.requireNonNull(workflow, "workflow");
+        getChildren().get(0).getStyleClass().add("context-section-header");
+        initialize();
+    }
+
+    /** Prepara las capas del diagrama y construye su contenido inicial. */
+    private void initialize() {
         diagram.setId("student-context-diagram");
         diagram.getStyleClass().add("workflow-context-diagram");
         connectorLayer.setId("student-context-connectors");
@@ -131,8 +156,15 @@ public final class StudentContextSection extends Section {
         validationHeader.getChildren().addAll(headerSpacer, UiComponents.validationStatusBadge(
             workflow.getValidationStatus(), "student-context-validation-status"));
         validation.getChildren().add(validationInputs());
-        VBox crud = stage("crud", "CRUD", "JAVA", null,
-            "Los ficheros asociados se incorporarán más adelante.", null);
+        Path review = workflow.getRecordedCrudReview();
+        VBox crud = stage("crud", "CRUD", "JSON / JAVA", review,
+            "Todavía no se ha guardado la revisión CRUD.", null);
+        crud.getChildren().setAll(crud.getChildren().get(0),
+                UiComponents.contextCrudRows("student-context-stage-crud", review));
+        if (review != null) {
+            addStageBadge(crud, "crud", "GENERADO");
+            addStageHashBadge(crud, "crud", review);
+        }
 
         VBox referenceLane = lane("MODELO DE REFERENCIA", "Modelo de datos válido para la comparación");
         Label referenceLaneTitle = (Label) referenceLane.getChildren().get(0);

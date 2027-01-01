@@ -7,6 +7,7 @@ import javafx.geometry.Bounds;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.Parent;
+import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.HBox;
@@ -32,7 +33,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-/** Vista independiente de los ficheros asociados al contexto de trabajo docente. */
+/**
+ * Representa el contexto de trabajo docente como un diagrama de etapas y archivos.
+ *
+ * <p>Organiza el modelo de referencia y el código fuente en dos ramas que confluyen en
+ * la validación y continúan hacia la revisión CRUD. Muestra las selecciones, su origen,
+ * las huellas disponibles y los avisos de archivos modificados o inaccesibles. El
+ * contexto se consulta sin modificarlo; {@link #refresh()} reconstruye su presentación.
+ *
+ * <p>La vista y sus actualizaciones deben ejecutarse en el hilo de JavaFX.
+ */
 public final class TeacherContextSection extends Section {
 
     private final TeacherWorkflowContext workflow;
@@ -40,6 +50,7 @@ public final class TeacherContextSection extends Section {
     private final VBox flowContent = new VBox();
     private final Map<String, VBox> stages = new LinkedHashMap<>();
     private final StackPane diagram = new StackPane() {
+        /** Distribuye las etapas antes de redibujar los conectores con sus posiciones actuales. */
         @Override
         protected void layoutChildren() {
             super.layoutChildren();
@@ -48,9 +59,34 @@ public final class TeacherContextSection extends Section {
         }
     };
 
+    /**
+     * Crea la vista sin acción adicional en la cabecera.
+     *
+     * @param workflow contexto que proporciona los archivos y el estado del flujo docente
+     * @throws NullPointerException si el contexto es {@code null}
+     */
     public TeacherContextSection(TeacherWorkflowContext workflow) {
         super("CONTEXTO", "Contexto", "Ficheros asociados a las etapas del trabajo docente.");
         this.workflow = Objects.requireNonNull(workflow, "workflow");
+        initialize();
+    }
+
+    /**
+     * Crea la vista con una acción de reinicio en la cabecera.
+     *
+     * @param workflow contexto que proporciona los archivos y el estado del flujo docente
+     * @param resetButton botón configurado por el panel para reiniciar el contexto
+     * @throws NullPointerException si el contexto o el botón son {@code null}
+     */
+    public TeacherContextSection(TeacherWorkflowContext workflow, Button resetButton) {
+        super("CONTEXTO", "Contexto", "Ficheros asociados a las etapas del trabajo docente.", resetButton);
+        this.workflow = Objects.requireNonNull(workflow, "workflow");
+        getChildren().get(0).getStyleClass().add("context-section-header");
+        initialize();
+    }
+
+    /** Prepara las capas del diagrama y construye su contenido inicial. */
+    private void initialize() {
         diagram.setId("teacher-context-diagram");
         diagram.getStyleClass().add("workflow-context-diagram");
         connectorLayer.setId("teacher-context-connectors");
@@ -62,7 +98,10 @@ public final class TeacherContextSection extends Section {
         refresh();
     }
 
-    /** Actualiza los nombres de archivo cuando se vuelve a abrir esta vista. */
+    /**
+     * Reconstruye las ramas, etapas e indicadores a partir del contexto actual y solicita
+     * una nueva distribución de los conectores.
+     */
     public void refresh() {
         stages.clear();
         VBox statement = lane("MODELO DE REFERENCIA", "Modelo de datos válido para la validación");
@@ -130,8 +169,14 @@ public final class TeacherContextSection extends Section {
         validationHeader.getChildren().addAll(headerSpacer, UiComponents.validationStatusBadge(
             workflow.getValidationStatus(), "teacher-context-validation-status"));
         validation.getChildren().add(validationInputs());
-        VBox crud = stage("crud", "CRUD", "JAVA", null,
-                "Los ficheros asociados se incorporarán más adelante.", null);
+        Path review = workflow.getRecordedCrudReview();
+        VBox crud = stage("crud", "CRUD", "JSON / JAVA", review,
+                "Todavía no se ha guardado la revisión CRUD.", null);
+        crud.getChildren().setAll(crud.getChildren().get(0),
+                UiComponents.contextCrudRows("teacher-context-stage-crud", review));
+        if (review != null) {
+            addStageBadge(crud, "crud", "GENERADO", review);
+        }
 
         GridPane branches = new GridPane();
         branches.setHgap(20);
@@ -166,6 +211,13 @@ public final class TeacherContextSection extends Section {
         diagram.requestLayout();
     }
 
+    /**
+     * Crea la cabecera y el contenedor de una rama del diagrama.
+     *
+     * @param title título visible de la rama
+     * @param description explicación del contenido de la rama
+     * @return contenedor al que se pueden añadir las etapas
+     */
     private VBox lane(String title, String description) {
         Label heading = new Label(title);
         heading.getStyleClass().add("workflow-context-lane-title");
@@ -176,6 +228,11 @@ public final class TeacherContextSection extends Section {
         return lane;
     }
 
+    /**
+     * Compone las filas de los modelos de código y enunciado empleados para validar.
+     *
+     * @return contenedor de las entradas de validación
+     */
     private VBox validationInputs() {
         VBox inputs = new VBox(6,
             validationInput("MODELO OBTENIDO DEL CODIGO", "code",
@@ -189,6 +246,12 @@ public final class TeacherContextSection extends Section {
         return inputs;
     }
 
+    /**
+     * Construye la fila del prompt con su nombre, localización y avisos disponibles.
+     *
+     * @param prompt ruta del prompt seleccionado, o {@code null} si no se ha seleccionado
+     * @return fila informativa del prompt
+     */
     private HBox promptInput(Path prompt) {
         Label badge = new Label("PROMPT");
         badge.setId("teacher-context-model-prompt-badge");
@@ -210,6 +273,15 @@ public final class TeacherContextSection extends Section {
         return row;
     }
 
+    /**
+     * Construye una fila para uno de los modelos de entrada de la validación.
+     *
+     * @param text texto de la insignia que identifica el modelo
+     * @param id identificador de la entrada, usado en los identificadores de sus controles
+     * @param model ruta del modelo, o {@code null} si no hay selección
+     * @param manual indica si el modelo se seleccionó manualmente
+     * @return fila con el modelo y sus indicadores de disponibilidad y huella
+     */
     private HBox validationInput(String text, String id, Path model, boolean manual) {
         Label badge = new Label(text);
         badge.setId("teacher-context-validation-input-" + id + "-badge");
@@ -235,6 +307,13 @@ public final class TeacherContextSection extends Section {
         return row;
     }
 
+    /**
+     * Añade a una fila las insignias de huella y modificación disponibles para un archivo.
+     *
+     * @param row fila de entrada que recibe las insignias
+     * @param id identificador usado para los controles añadidos
+     * @param file archivo al que corresponde la huella, o {@code null}
+     */
     private void addInputHashBadges(HBox row, String id, Path file) {
         String hash = workflow.getFileHash(file);
         if (hash != null) {
@@ -247,6 +326,14 @@ public final class TeacherContextSection extends Section {
         }
     }
 
+    /**
+     * Añade a la cabecera de una etapa el origen y los indicadores de huella del archivo.
+     *
+     * @param stage bloque de la etapa
+     * @param id identificador de la etapa
+     * @param text origen que se mostrará en la insignia
+     * @param file archivo asociado a la etapa
+     */
     private void addStageBadge(VBox stage, String id, String text, Path file) {
         HBox header = (HBox) stage.getChildren().get(0);
         Node unavailable = header.lookup("#teacher-context-stage-" + id + "-unavailable");
@@ -266,6 +353,19 @@ public final class TeacherContextSection extends Section {
         }
     }
 
+    /**
+     * Crea una etapa de modelo, priorizando la selección manual cuando existe y mostrando
+     * también el modelo generado si es diferente.
+     *
+     * @param id identificador de la etapa
+     * @param generatedTitle título para el modelo generado
+     * @param selectedTitle título para el modelo seleccionado manualmente
+     * @param generated ruta del modelo generado, o {@code null}
+     * @param selected ruta del modelo seleccionado, o {@code null}
+     * @param manual indica si la selección es manual
+     * @param emptyMessage texto que se muestra si no hay modelo
+     * @return bloque de la etapa de modelo
+     */
     private VBox modelStage(String id, String generatedTitle, String selectedTitle, Path generated, Path selected,
                             boolean manual, String emptyMessage) {
         boolean selectedManually = manual && selected != null;
@@ -282,6 +382,16 @@ public final class TeacherContextSection extends Section {
         return result;
     }
 
+    /**
+     * Añade a una rama una etapa de entrada y marca su origen cuando tiene archivo.
+     *
+     * @param lane rama que recibe la etapa
+     * @param id identificador de la etapa
+     * @param title título visible
+     * @param type tipo de archivo o carpeta mostrado en la insignia
+     * @param file archivo o carpeta de entrada, o {@code null}
+     * @param emptyMessage texto que se muestra si no hay archivo
+     */
     private void addStage(VBox lane, String id, String title, String type, Path file, String emptyMessage) {
         VBox input = stage(id, title, type, file, emptyMessage, null);
         if (file != null) {
@@ -290,6 +400,18 @@ public final class TeacherContextSection extends Section {
         lane.getChildren().add(input);
     }
 
+    /**
+     * Crea y registra una etapa con su archivo, ubicación, acción para abrir la carpeta
+     * e indicación de estado pendiente o archivo inaccesible.
+     *
+     * @param id identificador de la etapa y clave usada por los conectores
+     * @param title título visible
+     * @param type tipo de archivo o carpeta mostrado en la insignia
+     * @param file ruta asociada a la etapa, o {@code null}
+     * @param emptyMessage texto que se muestra si no hay archivo
+     * @param details descripción adicional opcional, o {@code null}
+     * @return bloque visual de la etapa
+     */
     private VBox stage(String id, String title, String type, Path file, String emptyMessage, String details) {
         Label marker = UiComponents.contextStageTypeBadge("teacher-context-stage-" + id + "-type", type);
         Label heading = new Label(title);
@@ -341,6 +463,10 @@ public final class TeacherContextSection extends Section {
         return block;
     }
 
+    /**
+     * Redibuja las flechas entre etapas, la unión de las ramas y la conexión hacia CRUD
+     * usando las posiciones actuales del diagrama.
+     */
     private void drawConnectors() {
         if (diagram.getScene() == null || stages.isEmpty()) {
             return;
@@ -373,6 +499,14 @@ public final class TeacherContextSection extends Section {
         connectorLayer.getChildren().setAll(connectors);
     }
 
+    /**
+     * Añade a la lista una flecha vertical entre dos etapas registradas.
+     *
+     * @param connectors lista que recibe la flecha
+     * @param fromId identificador de la etapa de origen
+     * @param toId identificador de la etapa de destino
+     * @param connectorId sufijo del identificador visual de la flecha
+     */
     private void addVerticalArrow(List<Node> connectors, String fromId, String toId, String connectorId) {
         Bounds from = bounds(stages.get(fromId));
         Bounds to = bounds(stages.get(toId));
@@ -380,6 +514,15 @@ public final class TeacherContextSection extends Section {
                 to.getMinX() + to.getWidth() / 2, from.getMaxY(), to.getMinY()));
     }
 
+    /**
+     * Traza la línea que une una rama con el punto de convergencia.
+     *
+     * @param id identificador visual de la línea
+     * @param source límites de la etapa de origen en coordenadas de la capa de conectores
+     * @param joinX coordenada horizontal de la unión
+     * @param joinY coordenada vertical de la unión
+     * @return línea de conexión de la rama
+     */
     private javafx.scene.shape.Path branchToMerge(String id, Bounds source, double joinX, double joinY) {
         double sourceX = source.getMinX() + source.getWidth() / 2;
         javafx.scene.shape.Path path = connectorPath(id,
@@ -390,6 +533,15 @@ public final class TeacherContextSection extends Section {
         return path;
     }
 
+    /**
+     * Crea una flecha vertical con punta en el extremo inferior.
+     *
+     * @param id identificador visual de la flecha
+     * @param x coordenada horizontal de la línea
+     * @param startY coordenada vertical de inicio
+     * @param endY coordenada vertical del destino
+     * @return trazado de la flecha
+     */
     private javafx.scene.shape.Path verticalArrow(String id, double x, double startY, double endY) {
         double tipY = endY - 1;
         double headLength = 9;
@@ -402,6 +554,13 @@ public final class TeacherContextSection extends Section {
                 new LineTo(x + headHalfWidth, tipY - headLength));
     }
 
+    /**
+     * Crea un trazado decorativo con el estilo común de los conectores.
+     *
+     * @param id identificador visual del trazado
+     * @param elements segmentos y movimientos que definen su geometría
+     * @return trazado configurado para no interceptar eventos del ratón
+     */
     private javafx.scene.shape.Path connectorPath(String id, PathElement... elements) {
         javafx.scene.shape.Path path = new javafx.scene.shape.Path(elements);
         path.setId(id);
@@ -415,10 +574,21 @@ public final class TeacherContextSection extends Section {
         return path;
     }
 
+    /**
+     * Convierte los límites de un nodo al sistema de coordenadas de la capa de conectores.
+     *
+     * @param node nodo cuyos límites se necesitan
+     * @return límites expresados en coordenadas de la capa de conectores
+     */
     private Bounds bounds(Node node) {
         return connectorLayer.sceneToLocal(node.localToScene(node.getBoundsInLocal()));
     }
 
+    /**
+     * Distribuye recursivamente un nodo y sus descendientes antes de calcular los conectores.
+     *
+     * @param parent raíz del subárbol que se va a distribuir
+     */
     private void layoutTree(Parent parent) {
         parent.layout();
         for (Node child : parent.getChildrenUnmodifiable()) {
@@ -428,6 +598,12 @@ public final class TeacherContextSection extends Section {
         }
     }
 
+    /**
+     * Obtiene el nombre visible de una ruta, conservando la ruta completa si no tiene nombre.
+     *
+     * @param path ruta que se va a mostrar, o {@code null}
+     * @return nombre del archivo, representación de la ruta o {@code pendiente} si es nula
+     */
     private static String filename(Path path) {
         if (path == null) {
             return "pendiente";

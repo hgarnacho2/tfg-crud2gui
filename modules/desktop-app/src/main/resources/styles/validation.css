@@ -2,6 +2,38 @@
     -fx-spacing: 12px;
 }
 
+#crud-review-content .validation-block-title {
+    -fx-font-size: 20px;
+}
+
+#crud-review-content .model-validation-finding-message,
+#crud-review-content .text-muted {
+    -fx-font-size: 17px;
+}
+
+#crud-review-content .model-validation-pending-badge {
+    -fx-font-size: 12px;
+}
+
+#crud-review-content .combo-box {
+    -fx-font-size: 17px;
+    -fx-min-width: 280px;
+}
+
+#crud-review-content .statement-file-name {
+    -fx-font-size: 18px;
+}
+
+#crud-review-content .statement-file-path,
+#crud-review-content .statement-select,
+#crud-review-content .uml-relation-legend-title {
+    -fx-font-size: 16px;
+}
+
+#crud-review-content .uml-relation-legend-item-label {
+    -fx-font-size: 15px;
+}
+
 .model-validation-result-panel {
     -fx-spacing: 14px;
 }

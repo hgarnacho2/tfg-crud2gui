@@ -347,6 +347,7 @@ class TeacherModelSectionsTest {
                       }
                     }
                     """;
+            modelJson = com.crud2gui.model.ModelIO.toJson(com.crud2gui.model.ModelIO.fromJson(modelJson));
             Path actualModel = Files.writeString(directory.resolve("generated-model.json"), modelJson);
             Path expectedModel = Files.writeString(directory.resolve("expected-model.json"), modelJson);
             TeacherWorkflowContext workflow = new TeacherWorkflowContext(directory.resolve("provenance-workflow.json"));
@@ -377,14 +378,13 @@ class TeacherModelSectionsTest {
             onFx(() -> {
                 assertNotNull(sectionReference.get().lookup("#model-validation-source-provenance"));
                 CrudSection crud = new CrudSection(workflow);
-                assertTrue(((Label) crud.lookup("#crud-validation-gate")).getText()
-                        .contains("informe vigente"));
+                assertNotNull(crud.lookup("#crud-model-filename"));
                 return null;
             });
 
             Files.writeString(sourceFolder.resolve("Owner.java"),
                     "package demo; public class Owner { int changed; }");
-            assertEquals(ValidationStatus.PENDING_REVIEW, workflow.getValidationStatus());
+            assertEquals(ValidationStatus.PROVENANCE_UNVERIFIED, workflow.getValidationStatus());
         } finally {
             if (oldOutput == null) {
                 System.clearProperty("VALIDATION_REPORT_OUTPUT_DIR");
@@ -417,6 +417,11 @@ class TeacherModelSectionsTest {
                                 icon.getBackground().getFills().get(0).getFill());
                     }
                 }
+                var unverified = new ModelValidationResultView(mapper.readTree("""
+                    {"valid":true,"readyForCrud":false,"sourceProvenance":{"status":"MISMATCH"}}
+                    """), directory.resolve("unverified-report.json"));
+                assertEquals(ValidationStatus.PROVENANCE_UNVERIFIED.displayName(),
+                        ((Label) unverified.lookup("#model-validation-readiness")).getText());
                 return null;
             });
         }
@@ -775,43 +780,14 @@ class TeacherModelSectionsTest {
     }
 
     @Test
-    void crudSelectionSurvivesCancellationAndInvalidFiles() throws Exception {
-        Path model = Files.writeString(directory.resolve("validated.JSON"), "{}");
-        Path invalid = Files.writeString(directory.resolve("model.txt"), "{}");
-        AtomicReference<File> selection = new AtomicReference<>();
+    void crudRequiresAValidatedModel() throws Exception {
         onFx(() -> {
-            CrudSection section = new CrudSection(owner -> selection.get());
+            CrudSection section = new CrudSection(new TeacherWorkflowContext(directory.resolve("empty-crud.json")));
             attach(section);
-            ModelJsonSelection selector = (ModelJsonSelection) section.lookup("#crud-model");
-            Button select = button(section, "crud-model-select");
-                assertEquals("JSON validado extraído de los ficheros de código Java.",
-                    ((Label) selector.lookup(".panel-subtitle")).getText());
-                assertEquals("Ningún archivo seleccionado.",
-                    ((Label) section.lookup("#crud-model-filename")).getText());
-            select.fire();
-            assertNull(selector.getSelectedFile());
-            selection.set(invalid.toFile());
-            select.fire();
-            assertNull(selector.getSelectedFile());
-            Label status = (Label) section.lookup("#crud-model-status");
-            assertTrue(status.getPseudoClassStates().contains(PseudoClass.getPseudoClass("error")));
-            selection.set(model.toFile());
-            select.fire();
-            assertEquals(model, selector.getSelectedFile());
-            assertEquals("validated.JSON", ((Label) section.lookup("#crud-model-filename")).getText());
-            assertEquals("", status.getText());
-            assertFalse(status.getPseudoClassStates().contains(PseudoClass.getPseudoClass("error")));
-            assertTrue(button(section, "crud-step-model").getPseudoClassStates()
-                    .contains(PseudoClass.getPseudoClass("completed")));
-            selection.set(null);
-            select.fire();
-            assertEquals(model, selector.getSelectedFile());
-            selection.set(directory.resolve("missing.json").toFile());
-            select.fire();
-            assertEquals(model, selector.getSelectedFile());
-            selection.set(directory.toFile());
-            select.fire();
-            assertEquals(model, selector.getSelectedFile());
+            assertTrue(((Label) section.lookup("#crud-validation-gate")).getText()
+                    .contains("Primero debes disponer"));
+            assertNull(section.lookup("#crud-class-diagram"));
+            assertNull(section.lookup("#crud-save-review"));
             return null;
         });
     }
@@ -837,7 +813,7 @@ class TeacherModelSectionsTest {
             crud.fire();
             Node crudPage = content.getContent();
             assertTrue(crudPage instanceof CrudSection);
-            assertNotNull(crudPage.lookup("#crud-model-select"));
+            assertNotNull(crudPage.lookup("#crud-step-review"));
             validation.fire();
             assertSame(validationPage, content.getContent());
             crud.fire();
@@ -845,6 +821,44 @@ class TeacherModelSectionsTest {
             return null;
         });
     }
+
+        @Test
+        void displaysRegisteredReviewHashChangesAndMissingFile() throws Exception {
+            Path state = directory.resolve("review-workflow.json");
+            Path report = Files.writeString(directory.resolve("review-report.json"), "{}");
+            Path review = Files.writeString(directory.resolve("review.json"), "{}");
+            TeacherWorkflowContext workflow = new TeacherWorkflowContext(state);
+            workflow.recordValidationReport(report, ValidationStatus.PENDING_REVIEW);
+            workflow.recordCrudReview(review);
+            Files.writeString(review, "changed");
+            TeacherWorkflowContext restored = new TeacherWorkflowContext(state);
+            onFx(() -> {
+                TeacherContextSection section = new TeacherContextSection(restored);
+                assertEquals("review.json", ((Label) section.lookup("#teacher-context-stage-crud-file")).getText());
+                assertEquals("JSON / JAVA", ((Label) section.lookup("#teacher-context-stage-crud-type")).getText());
+                assertEquals("CRUD", ((Label) section.lookup("#teacher-context-stage-crud")
+                        .lookup(".workflow-context-stage-title")).getText());
+                assertEquals("MODELO REVISADO PARA CRUD",
+                        ((Label) section.lookup("#teacher-context-stage-crud-model-badge")).getText());
+                Label generated = (Label) section.lookup("#teacher-context-stage-crud-generated-badge");
+                assertEquals("CRUD GENERADO", generated.getText());
+                Label generatedStatus = (Label) section.lookup("#teacher-context-stage-crud-generated-status");
+                assertEquals("Todavía no se ha generado el CRUD", generatedStatus.getText());
+                assertSame(generatedStatus, ((HBox) generated.getParent()).getChildren().get(1));
+                assertFalse(((Button) section.lookup("#teacher-context-stage-crud-reveal")).isDisabled());
+                assertEquals("GENERADO", ((Label) section.lookup("#teacher-context-stage-crud-origin")).getText());
+                assertNotNull(section.lookup("#teacher-context-stage-crud-hash"));
+                assertNotNull(section.lookup("#teacher-context-stage-crud-changed"));
+                assertNull(section.lookup("#teacher-context-crud-validation-file"));
+                assertNull(section.lookup("#teacher-context-stage-crud-path"));
+                Files.delete(review);
+                section.refresh();
+                assertEquals("NO SE HA PODIDO CARGAR",
+                        ((Label) section.lookup("#teacher-context-stage-crud-unavailable")).getText());
+                assertTrue(((Button) section.lookup("#teacher-context-stage-crud-reveal")).isDisabled());
+                return null;
+            });
+        }
 
         @Test
         void rendersWorkflowFilesInSeparateContextBranches() throws Exception {
@@ -910,7 +924,7 @@ class TeacherModelSectionsTest {
                 ((Label) section.lookup("#teacher-context-stage-statement-refined-model-origin")).getText());
             assertNull(section.lookup("#teacher-context-validation-input-code-origin"));
             assertNull(section.lookup("#teacher-context-validation-input-statement-origin"));
-            assertEquals("Pendiente de revisión",
+            assertEquals("Procedencia no verificada",
                 ((Label) section.lookup("#teacher-context-validation-status")).getText());
                 assertEquals("!", ((Label) section.lookup("#teacher-context-validation-status-icon")).getText());
                 VBox validationStage = (VBox) section.lookup("#teacher-context-stage-validation-report");
@@ -973,7 +987,7 @@ class TeacherModelSectionsTest {
             assertEquals(validationStatementHash.substring(validationStatementHash.length() - 8),
                 ((Label) section.lookup("#teacher-context-validation-input-statement-hash")).getText());
             assertTrue(((Label) section.lookup("#teacher-context-stage-crud-file")).getText()
-                .contains("más adelante"));
+                .contains("Todavía no se ha revisado"));
             assertNull(section.lookup(".teacher-context-convergence"));
                 assertTrue(section.lookup("#teacher-context-merge-code").getBoundsInLocal().getHeight()
                     > section.lookup("#teacher-context-merge-statement").getBoundsInLocal().getHeight());
@@ -1369,7 +1383,7 @@ class TeacherModelSectionsTest {
             assertEquals(javaModel, source.getSelectedFile());
             assertEquals(inferredModel, inferred.getSelectedFile());
             assertEquals(validationReport, workflow.getValidationReport());
-            assertEquals(ValidationStatus.PENDING_REVIEW, workflow.getValidationStatus());
+            assertEquals(ValidationStatus.PROVENANCE_UNVERIFIED, workflow.getValidationStatus());
             assertFalse(button(section, "model-validation-run").isDisabled());
                 assertNotNull(section.lookup("#model-validation-result-view"));
                 assertEquals(validationReport.getFileName().toString(),

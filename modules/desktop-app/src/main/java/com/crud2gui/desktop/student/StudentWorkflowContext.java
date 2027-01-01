@@ -2,6 +2,7 @@ package com.crud2gui.desktop.student;
 
 import com.crud2gui.desktop.workflow.WorkflowContext;
 import com.crud2gui.desktop.workflow.ValidationStatus;
+import com.crud2gui.desktop.workflow.CrudReviewCompletion;
 import com.crud2gui.desktop.workflow.WorkflowFileHashes;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -54,7 +55,7 @@ public final class StudentWorkflowContext implements WorkflowContext {
     /** Ruta del archivo JSON donde se conserva el estado de esta cuenta. */
     private final Path stateFile;
     /** Huellas de referencia y diferencias detectadas para los archivos del contexto. */
-    private final WorkflowFileHashes fileHashes = new WorkflowFileHashes();
+    private WorkflowFileHashes fileHashes = new WorkflowFileHashes();
     /** Carpeta de código fuente seleccionada por el alumno. */
     private Path codeFolder;
     /** Último modelo de código generado por el flujo. */
@@ -69,6 +70,7 @@ public final class StudentWorkflowContext implements WorkflowContext {
     private Path selectedInferredModel;
     /** Último informe de validación generado. */
     private Path validationReport;
+    private Path crudReview;
     /** Estado asociado al último informe de validación. */
     private ValidationStatus validationStatus = ValidationStatus.NOT_VALIDATED;
     /** Indica si el modelo Java activo fue seleccionado manualmente. */
@@ -112,7 +114,7 @@ public final class StudentWorkflowContext implements WorkflowContext {
      */
     public boolean hasSavedContext() {
         return codeFolder != null || codeModel != null || selectedJavaModel != null
-                || selectedInferredModel != null || validationReport != null
+                || selectedInferredModel != null || validationReport != null || crudReview != null
                 || javaModelManual || inferredModelManual;
     }
 
@@ -122,6 +124,14 @@ public final class StudentWorkflowContext implements WorkflowContext {
      * <p>No elimina la carpeta de código ni los archivos generados o seleccionados.</p>
      */
     public void reset() {
+        resetAndPersist();
+    }
+
+    /**
+     * Limpia el contexto y devuelve si el estado vacío pudo persistirse.
+     * No elimina los archivos asociados a las rutas registradas.
+     */
+    public boolean resetAndPersist() {
         codeFolder = null;
         codeModel = null;
         codeModelSourceHash = null;
@@ -131,7 +141,7 @@ public final class StudentWorkflowContext implements WorkflowContext {
         clearValidationReport();
         javaModelManual = false;
         inferredModelManual = false;
-        persist();
+        return persist();
     }
 
     /**
@@ -392,10 +402,34 @@ public final class StudentWorkflowContext implements WorkflowContext {
      */
     @Override
     public void recordValidationReport(Path path, ValidationStatus status) {
-        validationReport = normalize(path);
+        Path normalized = normalize(path);
+        if (!Objects.equals(validationReport, normalized) || !isRecordedReportUnchanged(normalized)) {
+            crudReview = null;
+        }
+        validationReport = normalized;
         validationStatus = validationReport == null ? ValidationStatus.NOT_VALIDATED
                 : Objects.requireNonNull(status, "status");
+        if (usable(normalized) != null) {
+            try {
+                fileHashes.recordGenerationInput(normalized, WorkflowFileHashes.calculate(normalized));
+            } catch (IOException | RuntimeException exception) {
+                LOGGER.warn("STUDENT_VALIDATION_REPORT_HASH_ERROR | No se pudo registrar la huella del informe.",
+                        exception);
+            }
+        }
         persist();
+    }
+
+    private boolean isRecordedReportUnchanged(Path report) {
+        if (crudReview == null) {
+            return true;
+        }
+        try {
+            return report != null && Objects.equals(fileHashes.get(report), WorkflowFileHashes.calculate(report));
+        } catch (IOException | RuntimeException exception) {
+            LOGGER.warn("STUDENT_VALIDATION_REPORT_HASH_ERROR | No se pudo comprobar el informe.", exception);
+            return false;
+        }
     }
 
     /**
@@ -406,6 +440,37 @@ public final class StudentWorkflowContext implements WorkflowContext {
     @Override
     public Path getValidationReport() {
         return usable(validationReport);
+    }
+
+    @Override
+    public Path getRecordedCrudReview() {
+        return crudReview;
+    }
+
+    @Override
+    public void recordCrudReview(Path path) throws IOException {
+        Path normalized = normalize(Objects.requireNonNull(path, "path"));
+        if (usable(normalized) == null) {
+            throw new IOException("La revisión CRUD no es un archivo legible: " + normalized);
+        }
+        Path previous = crudReview;
+        WorkflowFileHashes previousHashes = fileHashes.copy();
+        crudReview = normalized;
+        try {
+            fileHashes.recordGenerationInput(normalized, WorkflowFileHashes.calculate(normalized));
+            if (fileHashes.isChanged(normalized) || !persist()) {
+                throw new IOException("No se pudo registrar la revisión CRUD en el contexto del alumno.");
+            }
+        } catch (IOException | RuntimeException exception) {
+            crudReview = previous;
+            fileHashes = previousHashes;
+            throw exception;
+        }
+    }
+
+    @Override
+    public String getReviewScope() {
+        return WorkflowFileHashes.calculateUtf8(stateFile.toString());
     }
 
     /**
@@ -438,9 +503,9 @@ public final class StudentWorkflowContext implements WorkflowContext {
     /**
      * Obtiene el estado de validación vigente si el informe sigue disponible.
      *
-     * <p>Si el estado guardado permite generar CRUD, comprueba además que el informe siga
-     * vinculado a los ficheros de código Java y modelos actuales. Si no puede confirmar esa 
-     * procedencia, devuelve {@link ValidationStatus#PENDING_REVIEW}.</p>
+     * <p>Si el informe es válido, comprueba que siga vinculado a los ficheros de código Java
+     * y modelos actuales. Si no puede confirmar esa procedencia, devuelve
+     * {@link ValidationStatus#PROVENANCE_UNVERIFIED}.</p>
      *
      * @return estado vigente, o {@link ValidationStatus#NOT_VALIDATED} si no hay informe utilizable
      */
@@ -449,8 +514,13 @@ public final class StudentWorkflowContext implements WorkflowContext {
         if (getValidationReport() == null) {
             return ValidationStatus.NOT_VALIDATED;
         }
-        if (validationStatus == ValidationStatus.READY_FOR_CRUD && !hasCurrentSourceProvenance()) {
-            return ValidationStatus.PENDING_REVIEW;
+        if ((validationStatus == ValidationStatus.READY_FOR_CRUD || validationStatus == ValidationStatus.PENDING_REVIEW)
+                && !hasCurrentValidationProvenance()) {
+            return ValidationStatus.PROVENANCE_UNVERIFIED;
+        }
+        if ((validationStatus == ValidationStatus.READY_FOR_CRUD || validationStatus == ValidationStatus.PENDING_REVIEW)
+                && CrudReviewCompletion.isComplete(this, validationReport)) {
+            return ValidationStatus.CRUD_REVIEW_COMPLETE;
         }
         return validationStatus;
     }
@@ -467,7 +537,8 @@ public final class StudentWorkflowContext implements WorkflowContext {
      *
      * @return {@code true} solo si se confirma que el informe corresponde a los archivos actuales
      */
-    private boolean hasCurrentSourceProvenance() {
+    @Override
+    public boolean hasCurrentValidationProvenance() {
         try {
             JsonNode report = MAPPER.readTree(validationReport.toFile());
             JsonNode provenance = report.path("sourceProvenance");
@@ -476,6 +547,9 @@ public final class StudentWorkflowContext implements WorkflowContext {
                     || !samePath(provenance.path("sourceFolder").asText(null), codeFolder)
                     || !samePath(provenance.path("generatedModel").asText(null), codeModel)
                     || !samePath(provenance.path("actualModel").asText(null), codeModel)
+                    || !samePath(report.path("actualModel").asText(null), codeModel)
+                    || !samePath(report.path("expectedModel").asText(null), getSelectedInferredModel())
+                    || !Objects.equals(getSelectedJavaModel(), codeModel)
                     || !samePath(provenance.path("expectedModel").asText(null), getSelectedInferredModel())
                     || !Objects.equals(codeModelSourceHash,
                             provenance.path("sourceHashAtExtraction").asText(null))
@@ -517,6 +591,7 @@ public final class StudentWorkflowContext implements WorkflowContext {
      */
     private void clearValidationReport() {
         validationReport = null;
+        crudReview = null;
         validationStatus = ValidationStatus.NOT_VALIDATED;
     }
 
@@ -547,13 +622,14 @@ public final class StudentWorkflowContext implements WorkflowContext {
             selectedJavaModel = readPath(root, "selectedJavaModel");
             selectedInferredModel = readPath(root, "selectedInferredModel");
             validationReport = readPath(root, "validationReport");
+            crudReview = readPath(root, "crudReview");
             validationStatus = readValidationStatus(root);
             javaModelManual = root.path("javaModelManual").asBoolean(false);
             inferredModelManual = root.path("inferredModelManual").asBoolean(false);
             // Lee las huellas de los archivos registrados y detecta cambios en los archivos disponibles.
             fileHashes.read(root.path("fileHashes"));
             fileHashes.detectChanges(codeFolder, codeModel, selectedJavaModel,
-                    selectedInferredModel, validationReport);
+                    selectedInferredModel, validationReport, crudReview);
         } catch (IOException | RuntimeException exception) {
             LOGGER.warn("STUDENT_CONTEXT_READ_ERROR | No se pudo cargar el contexto del alumno.", exception);
         }
@@ -621,7 +697,7 @@ public final class StudentWorkflowContext implements WorkflowContext {
      * movimiento atómico cuando el sistema de archivos lo permite. Los errores se registran y no
      * se propagan al flujo de interfaz.</p>
      */
-    private void persist() {
+    private boolean persist() {
         Path parent = stateFile.getParent();
         Path temporary = null;
         try {
@@ -637,11 +713,12 @@ public final class StudentWorkflowContext implements WorkflowContext {
             writePath(root, "selectedJavaModel", selectedJavaModel);
             writePath(root, "selectedInferredModel", selectedInferredModel);
             writePath(root, "validationReport", validationReport);
+            writePath(root, "crudReview", crudReview);
             root.put("validationStatus", validationStatus.name());
             root.put("javaModelManual", javaModelManual);
             root.put("inferredModelManual", inferredModelManual);
             fileHashes.capture(codeFolder, codeModel, selectedJavaModel,
-                    selectedInferredModel, validationReport);
+                    selectedInferredModel, validationReport, crudReview);
             fileHashes.write(root);
             temporary = Files.createTempFile(parent, stateFile.getFileName().toString(), ".tmp");
             MAPPER.writerWithDefaultPrettyPrinter().writeValue(temporary.toFile(), root);
@@ -651,6 +728,7 @@ public final class StudentWorkflowContext implements WorkflowContext {
             } catch (AtomicMoveNotSupportedException exception) {
                 Files.move(temporary, stateFile, StandardCopyOption.REPLACE_EXISTING);
             }
+            return true;
         } catch (IOException | RuntimeException exception) {
             LOGGER.warn("STUDENT_CONTEXT_WRITE_ERROR | No se pudo guardar el contexto del alumno.", exception);
             if (temporary != null) {
@@ -661,6 +739,7 @@ public final class StudentWorkflowContext implements WorkflowContext {
                             cleanupFailure);
                 }
             }
+            return false;
         }
     }
 

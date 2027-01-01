@@ -16,6 +16,18 @@ El visor utiliza `expectedManagerId` para resaltar la gestora y organizar el dia
 Tras actualizar el prompt, vuelve a seleccionarlo y genera de nuevo el modelo:
 los JSON anteriores no se modifican automaticamente.
 
+## Tipo de relacion desde el enunciado
+
+El tipo se decide por lo que declara el texto, segun las reglas del prompt: composicion si el
+enunciado la declara (tambien cuando la anuncia para las relaciones que enumera una seccion),
+agregacion solo si se declara expresamente y asociacion en los demas casos y para los enumerados.
+El enunciado puede usar «composicion» en un sentido mas amplio que UML, y entonces diferir de lo
+extraido del codigo, que sigue un criterio conservador (ante la duda, asociacion; ver el
+[README del extractor](../java-model-extractor/README.md#composicion-o-asociacion)). Cuando ambos
+difieren, el tipo se elige en la revision del modelo CRUD, antes de generarlo. El criterio y un
+ejemplo estan en el apartado 7.3.4 de la
+[memoria](../../docs/memoria/PFG-CRUD2GUI-Memoria.md).
+
 ## Multiplicidad desde el enunciado
 
 El [prompt de referencia v7](src/test/resources/prompts/prompt-v7.txt) y su

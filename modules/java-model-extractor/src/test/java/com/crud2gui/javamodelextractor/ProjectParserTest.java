@@ -193,10 +193,13 @@ class ProjectParserTest {
         assertTrue(memberAssociation.evidence().assignedFromParameter());
         assertEquals(Confidence.LOW, memberAssociation.confidence());
 
-        Relation composition = relation(demo, "com.demo.ClaseRelacion2", "com.demo.ClaseHijo1", "objetoCompuesto");
-        assertEquals(RelationKind.COMPOSITION, composition.kind());
-        assertTrue(composition.evidence().createdWithNew());
-        assertEquals(Confidence.MEDIUM, composition.confidence());
+        // Se crea con new, pero otro constructor tambien lo recibe: ante la duda, asociacion.
+        Relation createdAndReceived = relation(demo, "com.demo.ClaseRelacion2", "com.demo.ClaseHijo1",
+                "objetoCompuesto");
+        assertEquals(RelationKind.ASSOCIATION, createdAndReceived.kind());
+        assertTrue(createdAndReceived.evidence().createdWithNew());
+        assertTrue(createdAndReceived.evidence().assignedFromParameter());
+        assertEquals(Confidence.LOW, createdAndReceived.confidence());
 
         Relation collection = relation(demo, "com.demo.ClaseGestora", "com.demo.ClaseRelacionN", "relaciones");
         assertEquals(RelationKind.ASSOCIATION, collection.kind());
@@ -240,6 +243,68 @@ class ProjectParserTest {
         assertEquals("demo.Retorno", operar.returnType().qualifiedName());
         assertTrue(model.relations().isEmpty());
         assertDoesNotThrow(() -> ModelIO.toJson(model));
+    }
+
+    @Test
+    void composicionSoloSiElPropietarioCreaYNuncaRecibeElObjeto(@TempDir Path directory) throws Exception {
+        Files.writeString(directory.resolve("Duenio.java"), """
+                package demo;
+                import java.util.ArrayList;
+                import java.util.List;
+                import java.util.Objects;
+                class Duenio {
+                    private List<Propio> propios = new ArrayList<>();
+                    private List<Mixto> mixtos = new ArrayList<>();
+                    private List<Copiado> copiados = new ArrayList<>();
+                    private Exigido exigido = new Exigido();
+                    void crear() { propios.add(new Propio()); mixtos.add(new Mixto()); }
+                    void consultar(Propio p) { propios.contains(p); propios.remove(p); }
+                    void anadir(Mixto m) { mixtos.add(m); }
+                    void copiar(List<Copiado> otros) {
+                        copiados.add(new Copiado());
+                        copiados = new ArrayList<>(otros);
+                    }
+                    void cambiar(Exigido e) { this.exigido = Objects.requireNonNull(e); }
+                }
+                class Propio {}
+                class Mixto {}
+                class Copiado {}
+                class Exigido {}
+                """);
+
+        ProjectModel model = new ProjectParser().parse(directory);
+
+        assertEquals(RelationKind.COMPOSITION,
+                relation(model, "demo.Duenio", "demo.Propio", "propios").kind());
+        for (String[] target : new String[][] {{"demo.Mixto", "mixtos"}, {"demo.Copiado", "copiados"},
+                {"demo.Exigido", "exigido"}}) {
+            Relation relation = relation(model, "demo.Duenio", target[0], target[1]);
+            assertEquals(RelationKind.ASSOCIATION, relation.kind(), target[1]);
+            assertTrue(relation.evidence().createdWithNew(), target[1]);
+        }
+    }
+
+    @Test
+    void argumentoGenericoDeUnNewNoImplicaComposicion(@TempDir Path directory) throws Exception {
+        Files.writeString(directory.resolve("Biblioteca.java"), """
+                package demo;
+                import java.util.ArrayList;
+                import java.util.List;
+                class Biblioteca {
+                    private List<Libro> libros = new ArrayList<Libro>();
+                    private List<Socio> socios = new ArrayList<Socio>();
+                    void alta() { socios.add(new Socio()); }
+                }
+                class Libro {}
+                class Socio {}
+                """);
+
+        ProjectModel model = new ProjectParser().parse(directory);
+
+        assertEquals(RelationKind.ASSOCIATION,
+                relation(model, "demo.Biblioteca", "demo.Libro", "libros").kind());
+        assertEquals(RelationKind.COMPOSITION,
+                relation(model, "demo.Biblioteca", "demo.Socio", "socios").kind());
     }
 
     @Test
@@ -325,13 +390,16 @@ class ProjectParserTest {
     }
 
     @Test
-    void practica2023V2DetectaComposicionDesdeLasClasesPropietarias() throws Exception {
+    void practica2023V2ProponeAsociacionSiElObjetoCreadoTambienSeRecibe() throws Exception {
         ProjectModel practice = parse("practica-2023-v2");
 
-        assertEquals(RelationKind.COMPOSITION,
-                relation(practice, "PlataformaCompraVenta", "Usuario", "usuarios").kind());
-        assertEquals(RelationKind.COMPOSITION,
-                relation(practice, "Usuario", "Producto", "productos").kind());
+        for (Relation relation : List.of(
+                relation(practice, "PlataformaCompraVenta", "Usuario", "usuarios"),
+                relation(practice, "Usuario", "Producto", "productos"))) {
+            assertEquals(RelationKind.ASSOCIATION, relation.kind());
+            assertTrue(relation.evidence().createdWithNew());
+            assertTrue(relation.evidence().assignedFromParameter());
+        }
     }
 
     /** El detector generaliza a colecciones variadas, jerarquias, ciclos y gestores sin colecciones. */

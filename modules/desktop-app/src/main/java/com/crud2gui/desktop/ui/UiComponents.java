@@ -192,6 +192,31 @@ public final class UiComponents {
         return label;
     }
 
+    /** Crea las filas del modelo revisado y del futuro CRUD generado en el contexto. */
+    public static VBox contextCrudRows(String id, Path model) {
+        Label modelBadge = new Label("MODELO REVISADO PARA CRUD");
+        modelBadge.setId(id + "-model-badge");
+        modelBadge.getStyleClass().addAll("workflow-context-input-badge", "workflow-context-input-code");
+        Label fileName = new Label(model == null ? "Todavía no se ha revisado el modelo." : model.getFileName().toString());
+        fileName.setId(id + "-file");
+        fileName.getStyleClass().add("workflow-context-input-file");
+        fileName.setWrapText(true);
+        fileName.setMinWidth(0);
+        HBox modelRow = new HBox(8, modelBadge, fileName, revealFileButton(id + "-reveal", model));
+        modelRow.setAlignment(Pos.CENTER_LEFT);
+        Label generatedBadge = new Label("CRUD GENERADO");
+        generatedBadge.setId(id + "-generated-badge");
+        generatedBadge.getStyleClass().addAll("workflow-context-input-badge", "workflow-context-input-statement");
+        Label generatedStatus = new Label("Todavía no se ha generado el CRUD");
+        generatedStatus.setId(id + "-generated-status");
+        generatedStatus.getStyleClass().add("workflow-context-input-file");
+        generatedStatus.setWrapText(true);
+        generatedStatus.setMinWidth(0);
+        HBox generatedRow = new HBox(8, generatedBadge, generatedStatus);
+        generatedRow.setAlignment(Pos.CENTER_LEFT);
+        return new VBox(6, modelRow, generatedRow);
+    }
+
     /**
      * Construye la fila secundaria de un contexto con el origen, nombre, ruta y acciones del
      * archivo.
@@ -459,6 +484,14 @@ public final class UiComponents {
             }
         });
         return vBox(List.of("current-user-card"), identity, signOut);
+    }
+
+    /** Crea la acción de reinicio situada en la cabecera del contexto. */
+    public static Button resetContextButton(String profile, Runnable action) {
+        Button button = actionButton("Reiniciar contexto",
+                List.of("secondary-button", "section-header-action", "reset-context-button"), action);
+        button.setId(profile + "-reset-context");
+        return button;
     }
 
     /**

@@ -437,6 +437,21 @@ class ModelFromCodeSectionTest {
         Path sourceFile = Files.writeString(directory.resolve("Restored.java"), "class Restored {}");
         WorkflowContext workflow = new WorkflowContext() {
             @Override
+            public String getReviewScope() {
+                return "test";
+            }
+
+            @Override
+            public Path getRecordedCrudReview() {
+                return null;
+            }
+
+            @Override
+            public void recordCrudReview(Path path) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
             public void selectCodeFolder(Path path) {
                 throw new AssertionError("Restoring a folder must not change the saved workflow.");
             }

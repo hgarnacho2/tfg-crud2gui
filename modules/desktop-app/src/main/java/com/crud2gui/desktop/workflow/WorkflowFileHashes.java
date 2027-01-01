@@ -49,6 +49,14 @@ public final class WorkflowFileHashes {
     /** Rutas que no coincidieron con su huella durante la última comparación. */
     private Set<Path> changedFiles = Set.of();
 
+    /** Devuelve una copia independiente, incluida la última comparación de cambios. */
+    public WorkflowFileHashes copy() {
+        WorkflowFileHashes copy = new WorkflowFileHashes();
+        copy.hashes.putAll(hashes);
+        copy.changedFiles = Set.copyOf(changedFiles);
+        return copy;
+    }
+
     /**
      * Carga las huellas de referencia desde un nodo JSON.
      *

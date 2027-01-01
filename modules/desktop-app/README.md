@@ -68,6 +68,11 @@ nombre, perfil y cierre de sesion, sin un encabezado redundante. El perfil y el 
 texto de 12px de alto contraste. La cuenta permanece al pie cuando hay espacio; con poca
 altura, la barra lateral permite desplazarse para acceder a la navegacion y a la tarjeta
 sin superponerlas.
+La pantalla «Contexto» incluye «Reiniciar contexto»: tras confirmar, vacía y persiste las selecciones del
+perfil, cancela tareas de sección en curso y reconstruye las páginas para que no queden datos
+visuales antiguos. No elimina archivos de entrada ni resultados; si no se puede persistir el
+reinicio, la aplicación lo comunica y advierte que los datos anteriores podrían reaparecer
+al abrirla de nuevo.
 
 Las siguientes áreas funcionales pueden añadirse como vistas y controladores separados sin mezclar su navegación con la lógica de autenticación.
 
@@ -233,6 +238,27 @@ En ambos flujos de modelos, el visor del diagrama conserva la altura completa de
 modelo, sin ajustarla a la pantalla ni recortar las clases. Si supera la ventana,
 se utiliza el desplazamiento vertical general de la pagina, tambien con la rueda
 sobre el diagrama. El visor mantiene su desplazamiento horizontal cuando es necesario.
+
+### Revisar modelo CRUD
+
+En docente y alumno, el primer paso «Revisar modelo CRUD» muestra el nombre y la carpeta
+del JSON del modelo Java en revisión, presenta su diagrama y solicita las confirmaciones pendientes del informe, incluidas las
+relaciones y la clase gestora. Solo se habilita con una validación válida y procedencia
+verificada: el código, el modelo Java generado y el modelo del enunciado deben seguir
+coincidiendo con sus huellas de validación. «Pendiente de revisión» identifica
+confirmaciones pendientes; después de guardar todas las decisiones verificables, el estado
+cambia a «Revisión CRUD completada». «Procedencia no verificada» exige volver a extraer y validar.
+
+Las decisiones se guardan mediante «Guardar revisión» en `data/10-model-crud-review`,
+en un JSON cuyo nombre deriva del informe de validación y termina en `-revisado-crud.json`.
+Cada guardado crea un archivo nuevo y registra su ruta y huella en el contexto de trabajo.
+La etapa CRUD del diagrama muestra el modelo revisado y avisa de que el CRUD aún no se ha
+generado. Conserva la huella y avisa si el modelo está modificado o no se puede cargar.
+Al volver a entrar solo se
+recupera si su huella, el informe y sus entradas siguen vigentes.
+El informe original no se modifica. Si aparece una
+confirmación de tipo aún no compatible, se muestra y se impide guardar hasta que exista
+soporte para resolverla. Este paso no genera todavía el CRUD.
 
 ### Continuidad de los flujos docentes
 

@@ -123,6 +123,29 @@ de `public String getNombre()` obtiene la firma y si tiene cuerpo, pero no ejecu
 La [memoria del proyecto](../../doc/PFG-CRUD2GUI-Memoria.md#721-localización-lectura-e-indexación-de-los-tipos)
 incluye el ejemplo completo de `Persona` y una representacion simplificada de su AST.
 
+## Composicion o asociacion
+
+Criterio conservador: ante la duda, asociacion. Una relacion por atributo es de composicion solo si
+la clase propietaria crea con `new` el tipo destino (o una subclase), lo vincula al atributo y no se
+detecta que ademas lo reciba por parametro; en cualquier otro caso es de asociacion.
+
+| En el codigo | Relacion |
+| --- | --- |
+| Se crea con `new` y no se recibe de fuera | Composicion (`HIGH`) |
+| Se crea con `new` y tambien se recibe por parametro | Asociacion (`LOW`) |
+| Solo se recibe de fuera, o el destino es un enumerado | Asociacion (`LOW`) |
+
+Recibir significa asignar el parametro al atributo (tambien con `requireNonNull`, `copyOf`, un
+condicional o `new ArrayList<>(parametro)`) o incorporarlo con `add`, `put`, `set` y similares;
+`remove` y `contains` no cuentan. No cuentan los argumentos genericos: `new ArrayList<Libro>()` no
+crea ningun `Libro`. La agregacion no se infiere.
+
+El tipo se puede cambiar antes de generar el CRUD: si difiere del modelo del enunciado, la revision
+del modelo CRUD pide elegir entre ambos. El criterio completo y sus limitaciones estan en el
+apartado 7.2.2 de la [memoria](../../docs/memoria/PFG-CRUD2GUI-Memoria.md).
+
+Los modelos JSON ya guardados no se modifican: vuelve a extraer el modelo y a validarlo.
+
 ## Multiplicidad conservadora de relaciones
 
 El extractor no demuestra que una referencia sea no nula durante todo el ciclo de vida

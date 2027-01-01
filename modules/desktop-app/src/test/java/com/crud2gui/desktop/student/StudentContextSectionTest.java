@@ -46,8 +46,49 @@ class StudentContextSectionTest {
         } catch (IllegalStateException alreadyStarted) {
             Platform.runLater(() -> started.complete(null));
         }
+
         started.get(10, TimeUnit.SECONDS);
         Platform.setImplicitExit(false);
+    }
+
+    @Test
+    void displaysRegisteredReviewHashChangesAndMissingFile() throws Exception {
+        Path state = directory.resolve("workflow.json");
+        Path report = Files.writeString(directory.resolve("report.json"), "{}");
+        Path review = Files.writeString(directory.resolve("modelo-revisado-crud.json"), "{}");
+        StudentWorkflowContext workflow = new StudentWorkflowContext(state);
+        workflow.recordValidationReport(report, ValidationStatus.PENDING_REVIEW);
+        workflow.recordCrudReview(review);
+        Files.writeString(review, "changed");
+        StudentWorkflowContext restored = new StudentWorkflowContext(state);
+        onFx(() -> {
+            StudentContextSection section = new StudentContextSection(restored);
+            assertEquals("modelo-revisado-crud.json",
+                    label(section, "student-context-stage-crud-file").getText());
+            assertEquals("JSON / JAVA", label(section, "student-context-stage-crud-type").getText());
+            assertEquals("CRUD", ((Label) section.lookup("#student-context-stage-crud")
+                    .lookup(".workflow-context-stage-title")).getText());
+            assertEquals("MODELO REVISADO PARA CRUD",
+                    label(section, "student-context-stage-crud-model-badge").getText());
+            Label generated = label(section, "student-context-stage-crud-generated-badge");
+            assertEquals("CRUD GENERADO", generated.getText());
+            assertEquals("Todavía no se ha generado el CRUD",
+                    label(section, "student-context-stage-crud-generated-status").getText());
+            assertSame(label(section, "student-context-stage-crud-generated-status"),
+                    ((HBox) generated.getParent()).getChildren().get(1));
+            assertFalse(((Button) section.lookup("#student-context-stage-crud-reveal")).isDisabled());
+            assertEquals("GENERADO", label(section, "student-context-stage-crud-origin").getText());
+            assertNotNull(section.lookup("#student-context-stage-crud-hash"));
+            assertNotNull(section.lookup("#student-context-stage-crud-changed"));
+            assertNull(section.lookup("#student-context-crud-validation-file"));
+            assertNull(section.lookup("#student-context-stage-crud-path"));
+            Files.delete(review);
+            section.refresh();
+            assertEquals("NO SE HA PODIDO CARGAR",
+                    label(section, "student-context-stage-crud-unavailable").getText());
+            assertTrue(((Button) section.lookup("#student-context-stage-crud-reveal")).isDisabled());
+            return null;
+        });
     }
 
     @Test
@@ -56,6 +97,8 @@ class StudentContextSectionTest {
         Path codeFolder = Files.createDirectory(directory.resolve("source"));
         onFx(() -> {
             StudentContextSection section = new StudentContextSection(workflow);
+            assertEquals("Todavía no se ha generado el CRUD",
+                    label(section, "student-context-stage-crud-generated-status").getText());
             assertNull(section.lookup("#student-context-stage-code-folder-origin"));
             assertNull(section.lookup("#student-context-stage-validation-report-origin"));
             workflow.selectCodeFolder(codeFolder);

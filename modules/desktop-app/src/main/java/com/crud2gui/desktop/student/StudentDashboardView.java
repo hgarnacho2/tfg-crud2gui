@@ -5,37 +5,60 @@ import com.crud2gui.desktop.student.sections.CrudSection;
 import com.crud2gui.desktop.student.sections.StudentContextSection;
 import com.crud2gui.desktop.student.sections.ModelFromCodeSection;
 import com.crud2gui.desktop.student.sections.ModelValidationSection;
+import com.crud2gui.desktop.ui.ConfirmationDialog;
+import com.crud2gui.desktop.ui.Section;
 import com.crud2gui.desktop.ui.UiComponents;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.scene.Node;
+import javafx.scene.control.Alert;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.layout.BorderPane;
+import javafx.stage.Window;
 
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-/** Compone el panel del alumno y conserva sus paginas al cambiar de seccion. */
+/**
+ * Compone el panel del alumno y conserva sus páginas al cambiar de sección.
+ *
+ * <p>Muestra un menú lateral y sustituye el contenido central sin abrir nuevas
+ * ventanas. Las páginas se crean al visitarlas por primera vez y se reutilizan
+ * hasta que se reinicia el contexto de trabajo.</p>
+ */
 public final class StudentDashboardView extends BorderPane {
 
+    /** Sección activa; al cambiar se actualiza el contenido central. */
     private final ObjectProperty<StudentSection> selectedSection = new SimpleObjectProperty<>();
+    /** Caché de las páginas ya creadas para conservar su estado al navegar. */
     private final Map<StudentSection, Node> pages = new EnumMap<>(StudentSection.class);
+    /** Contenedor desplazable donde se muestra la página activa. */
     private final ScrollPane content = new ScrollPane();
+    /** Contexto de trabajo persistente compartido por las secciones. */
     private final StudentWorkflowContext workflow;
 
     /**
-    * Monta la navegación y muestra el primer flujo de trabajo.
+     * Monta la navegación con el contexto de trabajo asociado a la cuenta
+     * y muestra la sección Contexto.
      *
      * @param user identidad autenticada
-     * @param onSignOut accion de cierre de sesion
+     * @param onSignOut acción de cierre de sesión
+     * @throws NullPointerException si {@code user} o {@code onSignOut} son {@code null}
      */
     public StudentDashboardView(AuthenticatedUser user, Runnable onSignOut) {
         this(user, onSignOut, new StudentWorkflowContext(Objects.requireNonNull(user, "user").objectId()));
     }
 
-    /** Crea el panel alumno usando el contexto de trabajo ya resuelto por la navegación. */
+    /**
+     * Crea el panel alumno usando el contexto de trabajo ya resuelto por la navegación.
+     *
+     * @param user identidad autenticada
+     * @param onSignOut acción de cierre de sesión
+     * @param workflow contexto de trabajo que usarán las secciones
+     * @throws NullPointerException si algún argumento es {@code null}
+     */
     public StudentDashboardView(AuthenticatedUser user, Runnable onSignOut, StudentWorkflowContext workflow) {
         Objects.requireNonNull(user, "user");
         Objects.requireNonNull(onSignOut, "onSignOut");
@@ -53,6 +76,49 @@ public final class StudentDashboardView extends BorderPane {
         selectedSection.set(StudentSection.CONTEXT);
     }
 
+    /**
+     * Tras la confirmación del usuario, cancela las tareas en curso, vacía el contexto,
+     * descarta las páginas creadas y vuelve a la sección Contexto.
+     * Avisa con un error si el reinicio no puede guardarse; no elimina archivos del disco.
+     */
+    private void resetContext() {
+        Window owner = getScene() == null ? null : getScene().getWindow();
+        if (!ConfirmationDialog.confirm(owner, "Reiniciar contexto",
+                "¿Quieres comenzar con un contexto vacío?",
+                "Se limpiarán las referencias y selecciones guardadas y se cancelarán las tareas en curso. "
+                        + "Los archivos del disco no se eliminarán.",
+                "Reiniciar", "Cancelar")) {
+            return;
+        }
+
+        Section.cancelActiveTasks();
+        boolean persisted = workflow.resetAndPersist();
+        StudentSection currentSection = selectedSection.get();
+        pages.clear();
+        content.setContent(null);
+        if (currentSection == StudentSection.CONTEXT) {
+            showSection(StudentSection.CONTEXT);
+        } else {
+            selectedSection.set(StudentSection.CONTEXT);
+        }
+        if (!persisted) {
+            Alert alert = new Alert(Alert.AlertType.ERROR);
+            if (owner != null) {
+                alert.initOwner(owner);
+            }
+            alert.setTitle("No se pudo guardar el reinicio");
+            alert.setHeaderText("El contexto se ha vaciado en esta sesión, pero no se pudo guardar el cambio.");
+            alert.setContentText("Al volver a abrir la aplicación, podrían reaparecer los datos anteriores.");
+            alert.showAndWait();
+        }
+    }
+
+    /**
+     * Muestra la página de una sección, creándola si es necesario, y actualiza
+     * sus datos cuando dependen del contexto de trabajo.
+     *
+     * @param section sección que se mostrará
+     */
     private void showSection(StudentSection section) {
         content.setFitToHeight(section == StudentSection.CONTEXT || section == StudentSection.MODEL_FROM_CODE);
         Node page = pages.computeIfAbsent(section, this::createSection);
@@ -60,13 +126,22 @@ public final class StudentDashboardView extends BorderPane {
             context.refresh();
         } else if (page instanceof ModelValidationSection validation) {
             validation.refreshModelSelections();
+        } else if (page instanceof CrudSection crud) {
+            crud.refresh();
         }
         content.setContent(page);
     }
 
+    /**
+     * Construye la página correspondiente a una sección.
+     *
+     * @param section sección solicitada
+     * @return nueva página vinculada al contexto de trabajo
+     */
     private Node createSection(StudentSection section) {
         return switch (section) {
-            case CONTEXT -> new StudentContextSection(workflow);
+            case CONTEXT -> new StudentContextSection(workflow,
+                    UiComponents.resetContextButton("alumno", this::resetContext));
             case MODEL_FROM_CODE -> new ModelFromCodeSection(workflow);
             case MODEL_VALIDATION -> new ModelValidationSection(workflow);
             case CRUD -> new CrudSection(workflow);
@@ -85,6 +160,7 @@ public final class StudentDashboardView extends BorderPane {
         MODEL_VALIDATION("Validar modelos"),
         CRUD("CRUD");
 
+        /** Texto visible de la sección en el menú lateral. */
         private final String label;
 
         /**

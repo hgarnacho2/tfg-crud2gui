@@ -3,7 +3,9 @@ package com.crud2gui.desktop.ui;
 import com.crud2gui.desktop.login.LoginView;
 import com.crud2gui.desktop.login.LogoutView;
 import com.crud2gui.desktop.student.StudentDashboardView;
+import com.crud2gui.desktop.student.StudentWorkflowContext;
 import com.crud2gui.desktop.teacher.TeacherDashboardView;
+import com.crud2gui.desktop.teacher.TeacherWorkflowContext;
 import com.crud2gui.desktop.workflow.ValidationStatus;
 import com.crud2gui.authenticator.entraid.AuthenticatedUser;
 import javafx.application.Platform;
@@ -34,7 +36,13 @@ import java.nio.file.InvalidPathException;
 import java.util.Objects;
 import java.net.URI;
 import java.util.List;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -87,9 +95,9 @@ class UiComponentsTest {
                 assertEquals(Insets.EMPTY, badge.getPadding());
                 assertEquals(0, badge.getBorder().getStrokes().get(0).getWidths().getTop());
                 String iconColor = switch (status) {
-                    case READY_FOR_CRUD -> "#087e65";
+                    case READY_FOR_CRUD, CRUD_REVIEW_COMPLETE -> "#087e65";
                     case PENDING_REVIEW -> "#FFA500";
-                    case INVALID -> "#b42318";
+                    case INVALID, PROVENANCE_UNVERIFIED -> "#b42318";
                     default -> "#75837d";
                 };
                 assertEquals(Color.web(iconColor), icon.getBackground().getFills().get(0).getFill());
@@ -366,7 +374,16 @@ class UiComponentsTest {
                     assertEquals(new Insets(32, 38, 36, 38), ((VBox) page).getPadding());
                     assertTrue(button.getPseudoClassStates().contains(javafx.css.PseudoClass.getPseudoClass("selected")));
                     assertEquals(Color.web("#1b5b50"), button.getBackground().getFills().get(0).getFill());
-                    assertTrue(page.lookupAll(".section-header-action").isEmpty());
+                    if ("Contexto".equals(button.getText())) {
+                        assertEquals(1, page.lookupAll(".reset-context-button").size());
+                        assertNull(sidebar.lookup(".reset-context-button"));
+                        var header = (javafx.scene.layout.HBox) ((Section) page).getChildren().get(0);
+                        assertEquals(Pos.TOP_LEFT, header.getAlignment());
+                        assertSame(page.lookup(".reset-context-button"),
+                                header.getChildren().get(header.getChildren().size() - 1));
+                    } else {
+                        assertTrue(page.lookupAll(".reset-context-button").isEmpty());
+                    }
                     visited.put(button, page);
                 }
                 for (var entry : visited.entrySet()) {
@@ -382,6 +399,141 @@ class UiComponentsTest {
                 }
             }
         });
+    }
+
+    @Test
+    void resetContextRequiresConfirmationAndRebuildsStudentPages(@TempDir Path tempDir) throws Exception {
+        String userId = "student-reset-" + UUID.randomUUID();
+        var user = new AuthenticatedUser(userId, "student@example.test", "Alumno",
+                "tenant", java.util.Set.of("alumno"), null);
+        Path sourceFile = Files.writeString(tempDir.resolve("Keep.java"), "");
+        StudentWorkflowContext workflow = new StudentWorkflowContext(userId);
+        try {
+            workflow.selectCodeFolder(tempDir);
+            onJavaFxThread(() -> {
+                StudentDashboardView dashboard = new StudentDashboardView(user, () -> {}, workflow);
+                styledScene(new VBox(dashboard));
+                VBox sidebar = (VBox) ((ScrollPane) dashboard.getLeft()).getContent();
+                Button codeNavigation = (Button) sidebar.getChildren().stream()
+                        .filter(Button.class::isInstance)
+                        .map(Button.class::cast)
+                        .filter(button -> button.getText().equals("Modelo desde Código"))
+                        .findFirst().orElseThrow();
+                codeNavigation.fire();
+                ScrollPane content = (ScrollPane) dashboard.getCenter();
+                Node oldPage = content.getContent();
+                Button contextNavigation = sidebar.getChildren().stream()
+                        .filter(Button.class::isInstance)
+                        .map(Button.class::cast)
+                        .filter(button -> button.getText().equals("Contexto"))
+                        .findFirst().orElseThrow();
+                contextNavigation.fire();
+                Node oldContext = content.getContent();
+                Button reset = (Button) oldContext.lookup("#alumno-reset-context");
+                assertNotNull(reset);
+
+                respondToConfirmation("Cancelar");
+                reset.fire();
+                assertTrue(workflow.hasSavedContext());
+                assertSame(oldContext, content.getContent());
+
+                respondToConfirmation("Reiniciar");
+                reset.fire();
+                assertFalse(workflow.hasSavedContext());
+                assertFalse(new StudentWorkflowContext(userId).hasSavedContext());
+                assertNotSame(oldContext, content.getContent());
+                assertInstanceOf(com.crud2gui.desktop.student.sections.StudentContextSection.class,
+                        content.getContent());
+                codeNavigation.fire();
+                assertNotSame(oldPage, content.getContent());
+                assertTrue(Files.exists(sourceFile));
+            });
+        } finally {
+            Files.deleteIfExists(studentStateFile(userId));
+        }
+    }
+
+    @Test
+    void resetContextRebuildsTeacherPagesWithoutDeletingFiles(@TempDir Path tempDir) throws Exception {
+        Path sourceFile = Files.writeString(tempDir.resolve("Keep.java"), "");
+        onJavaFxThread(() -> {
+            var user = new AuthenticatedUser("teacher", "teacher@example.test", "Docente",
+                    "tenant", java.util.Set.of("docente"), null);
+            TeacherWorkflowContext workflow = new TeacherWorkflowContext(tempDir.resolve("teacher-context.json"));
+            workflow.selectCodeFolder(tempDir);
+            TeacherDashboardView dashboard = new TeacherDashboardView(user, () -> {}, workflow);
+            styledScene(new VBox(dashboard));
+            VBox sidebar = (VBox) ((ScrollPane) dashboard.getLeft()).getContent();
+            Button codeNavigation = (Button) sidebar.getChildren().stream()
+                    .filter(Button.class::isInstance)
+                    .map(Button.class::cast)
+                    .filter(button -> button.getText().equals("Modelo desde Código"))
+                    .findFirst().orElseThrow();
+            codeNavigation.fire();
+            ScrollPane content = (ScrollPane) dashboard.getCenter();
+            Node oldPage = content.getContent();
+            Button contextNavigation = sidebar.getChildren().stream()
+                    .filter(Button.class::isInstance)
+                    .map(Button.class::cast)
+                    .filter(button -> button.getText().equals("Contexto"))
+                    .findFirst().orElseThrow();
+            contextNavigation.fire();
+            Node oldContext = content.getContent();
+            Button reset = (Button) oldContext.lookup("#docente-reset-context");
+            assertNotNull(reset);
+
+            respondToConfirmation("Reiniciar");
+            reset.fire();
+            assertFalse(workflow.hasSavedContext());
+            assertFalse(new TeacherWorkflowContext(tempDir.resolve("teacher-context.json")).hasSavedContext());
+            assertNotSame(oldContext, content.getContent());
+            assertInstanceOf(com.crud2gui.desktop.teacher.sections.TeacherContextSection.class,
+                    content.getContent());
+            codeNavigation.fire();
+            assertNotSame(oldPage, content.getContent());
+            assertTrue(Files.exists(sourceFile));
+        });
+    }
+
+    @Test
+    void resetContextDiscardsCallbacksFromCancelledTasks() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch completed = new CountDownLatch(1);
+        AtomicInteger callbacks = new AtomicInteger();
+        onJavaFxThread(() -> {
+            var section = new Section("Prueba", "Tarea", "") {
+                void begin() {
+                    runTask(() -> {
+                        started.countDown();
+                        while (true) {
+                            try {
+                                release.await();
+                                break;
+                            } catch (InterruptedException ignored) {
+                                // Simula una operación que no puede detenerse inmediatamente.
+                            }
+                        }
+                        completed.countDown();
+                        return "resultado";
+                    }, result -> callbacks.incrementAndGet(),
+                            failure -> callbacks.incrementAndGet(), callbacks::incrementAndGet);
+                }
+            };
+            section.begin();
+        });
+
+        assertTrue(started.await(5, TimeUnit.SECONDS));
+        Section.cancelActiveTasks();
+        release.countDown();
+        assertTrue(completed.await(5, TimeUnit.SECONDS));
+        onJavaFxThread(() -> assertEquals(0, callbacks.get()));
+    }
+
+    private static Path studentStateFile(String userId) throws NoSuchAlgorithmException {
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(userId.getBytes(StandardCharsets.UTF_8));
+        return Path.of(System.getProperty("user.home"), ".crud2gui", "student-workflows",
+                HexFormat.of().formatHex(digest) + ".json");
     }
 
     @Test

@@ -3,8 +3,8 @@ package com.crud2gui.desktop.workflow;
 /**
  * Representa el estado de preparación para operaciones CRUD del último informe de validación.
  * 
- * Cada estado indica si un modelo ha sido validado correctamente y si está listo
- * para ser utilizado en operaciones de crear, leer, actualizar y eliminar (CRUD).
+ * Cada estado indica si un modelo ha sido validado correctamente, si requiere revisión
+ * o si las decisiones de revisión CRUD ya se han guardado.
  * 
  * Los estados se presentan con un nombre descriptivo para mostrar al usuario
  * y un símbolo visual que representa su estado.
@@ -18,6 +18,12 @@ public enum ValidationStatus {
     
     /** El modelo es válido pero está pendiente de revisión antes de usar para CRUD. Símbolo: ! */
     PENDING_REVIEW("Pendiente de revisión", "!"),
+
+    /** La validación no puede vincularse con seguridad a las fuentes y modelos actuales. */
+    PROVENANCE_UNVERIFIED("Procedencia no verificada", "!"),
+
+    /** Todas las decisiones pendientes del informe se han revisado y guardado. */
+    CRUD_REVIEW_COMPLETE("Revisión CRUD completada", "✓"),
     
     /** El modelo es válido y está listo para ser utilizado en operaciones CRUD. Símbolo: ✓ */
     READY_FOR_CRUD("Listo para CRUD", "✓"),

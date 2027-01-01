@@ -40,6 +40,7 @@ public final class ClassDiagramView extends Pane {
     private static final double COLUMN_GAP = 180;
     private static final double ROW_GAP = 90;
     private static final double CANVAS_MARGIN = 120;
+    private static final double DIAMOND_LENGTH = 15;
 
     private final Canvas relationships = new Canvas();
     private final Map<String, VBox> cards = new LinkedHashMap<>();
@@ -154,6 +155,28 @@ public final class ClassDiagramView extends Pane {
         }
         updateCanvasSize();
         requestLayout();
+    }
+
+    /**
+     * Redibuja con las decisiones de una revisión conservando las tarjetas que se hayan movido.
+     * Las tarjetas solo se reconstruyen si cambia la clase gestora resaltada.
+     */
+    public void updateModel(ProjectModel updated, String selectedManagerId) {
+        if (Objects.equals(selectedManagerId, managerTypeId)) {
+            model = updated;
+            diagramRelations = filterDiagramRelations(updated,
+                    diagramTypes.stream().map(TypeInfo::id).collect(java.util.stream.Collectors.toSet()));
+            requestLayout();
+            return;
+        }
+        Map<String, Point2D> dragged = new HashMap<>(draggedCenters);
+        setModel(updated, selectedManagerId);
+        draggedCenters.putAll(dragged);
+    }
+
+    /** Identificador de la clase gestora resaltada, o {@code null} si no hay ninguna. */
+    public String getManagerTypeId() {
+        return managerTypeId;
     }
 
     public ProjectModel getModel() {
@@ -368,6 +391,10 @@ public final class ClassDiagramView extends Pane {
 
     @Override
     protected void layoutChildren() {
+        if (model != null && !cards.isEmpty()) {
+            // En setModel las tarjetas aún no tienen los estilos de la escena y su altura se subestima.
+            updateCanvasSize();
+        }
         double width = getWidth() > 0 ? getWidth() : getPrefWidth();
         double height = getHeight() > 0 ? getHeight() : getPrefHeight();
         relationships.setWidth(width);
@@ -502,8 +529,11 @@ public final class ClassDiagramView extends Pane {
             graphics.setLineDashes();
         }
         if (relation.kind() == RelationKind.COMPOSITION || relation.kind() == RelationKind.AGGREGATION) {
-            drawDiamond(graphics, startX, startY, unitX, unitY,
+            // Se dibuja hacia el destino: hacia atrás quedaría tapado por la tarjeta de origen.
+            drawDiamond(graphics, startX, startY, -unitX, -unitY,
                     relation.kind() == RelationKind.COMPOSITION);
+            startX += unitX * DIAMOND_LENGTH * 2;
+            startY += unitY * DIAMOND_LENGTH * 2;
         }
         graphics.strokeLine(startX, startY, endX, endY);
         graphics.setLineDashes();
@@ -523,7 +553,7 @@ public final class ClassDiagramView extends Pane {
                                     double unitX, double unitY, boolean filled) {
         double perpendicularX = -unitY;
         double perpendicularY = unitX;
-        double length = 15;
+        double length = DIAMOND_LENGTH;
         double halfWidth = 8;
         double[] pointsX = {x, x - unitX * length + perpendicularX * halfWidth,
                 x - unitX * length * 2, x - unitX * length - perpendicularX * halfWidth};

@@ -212,6 +212,7 @@
 .action-button.sign-out-button:pressed {
     -fx-background-color: #3a7a69;
 }
+
 .logout-view {
     -fx-spacing: 10px;
     -fx-padding: 14px;
@@ -275,6 +276,10 @@
 .section-header {
     -fx-spacing: 20px;
     -fx-alignment: center-left;
+}
+
+.section-header.context-section-header {
+    -fx-alignment: top-left;
 }
 
 .ui-surface {

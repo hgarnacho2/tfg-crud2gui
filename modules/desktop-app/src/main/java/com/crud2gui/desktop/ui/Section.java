@@ -14,6 +14,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.Callable;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -26,6 +28,8 @@ public abstract class Section extends VBox {
 
     private static final double SPACING = 20;
     private static final Insets PADDING = new Insets(32, 38, 36, 38);
+
+    private static final Set<Task<?>> ACTIVE_TASKS = ConcurrentHashMap.newKeySet();
 
     /** Estado visual de un mensaje de error. */
     protected static final PseudoClass ERROR = PseudoClass.getPseudoClass("error");
@@ -146,6 +150,9 @@ public abstract class Section extends VBox {
             }
         };
         task.setOnSucceeded(event -> {
+            if (!ACTIVE_TASKS.remove(task)) {
+                return;
+            }
             try {
                 onSuccess.accept(task.getValue());
             } catch (RuntimeException exception) {
@@ -156,6 +163,9 @@ public abstract class Section extends VBox {
             }
         });
         task.setOnFailed(event -> {
+            if (!ACTIVE_TASKS.remove(task)) {
+                return;
+            }
             try {
                 logger.error("SECTION_TASK_ERROR | Falló la operación.", task.getException());
                 onFailure.accept(task.getException());
@@ -163,10 +173,24 @@ public abstract class Section extends VBox {
                 onFinished.run();
             }
         });
-        task.setOnCancelled(event -> onFinished.run());
+        task.setOnCancelled(event -> {
+            if (ACTIVE_TASKS.remove(task)) {
+                onFinished.run();
+            }
+        });
+        ACTIVE_TASKS.add(task);
         Thread worker = new Thread(task, getClass().getSimpleName() + "-processing");
         worker.setDaemon(true);
         worker.start();
         return task;
+    }
+
+    /** Cancela las tareas de sección activas y descarta sus callbacks pendientes. */
+    public static void cancelActiveTasks() {
+        for (Task<?> task : ACTIVE_TASKS) {
+            if (ACTIVE_TASKS.remove(task)) {
+                task.cancel(true);
+            }
+        }
     }
 }

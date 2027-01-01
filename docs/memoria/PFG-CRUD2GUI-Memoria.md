@@ -1318,7 +1318,51 @@ Una vez extraídos los tipos, `RelationAnalyzer` construye las relaciones UML en
 | Evidencia en el código | Representación en el modelo |
 |------------------------|-----------------------------|
 | Una clase extiende otra, una interfaz extiende otra o un tipo implementa una interfaz del proyecto. | Herencia o realización, según la declaración. |
-| Un atributo referencia un tipo del proyecto, directamente o como argumento genérico. | Asociación por defecto. El extractor propone composición cuando detecta que el objeto referenciado se crea con `new` y se vincula al atributo. También conserva la evidencia y el nivel de confianza: la clasificación es heurística y no demuestra el ciclo de vida de los objetos. |
+| Un atributo referencia un tipo del proyecto, directamente o como argumento genérico. | Composición solo si la clase propietaria crea el objeto con `new` y no se detecta que además lo reciba de fuera; en cualquier otro caso, asociación (véase el criterio siguiente). |
+
+##### Cómo se determina si es composición o asociación
+
+El extractor adopta un **criterio conservador: ante la duda, propone asociación**. La composición afirma que la parte depende del todo, y el código solo permite sostenerlo cuando el propietario fabrica el objeto y no lo admite desde el exterior. Para cada par formado por un atributo y un tipo del proyecto referenciado por él, la relación es de composición solo si se cumplen **las dos** condiciones:
+
+1. La clase propietaria crea con `new` ese tipo, o una de sus subclases, y vincula el objeto al atributo.
+2. No se detecta que la clase propietaria reciba además ese objeto por parámetro para guardarlo en el atributo.
+
+En cualquier otro caso es de asociación. La **agregación no se infiere nunca desde el código**, porque el código Java no permite distinguirla de forma fiable de una asociación.
+
+El `new` se busca en el inicializador del atributo, en las asignaciones al atributo, en los argumentos de las llamadas sobre él y en las variables locales que después se le asignan o pasan. La recepción de fuera se detecta cuando un parámetro (o un alias local suyo) se asigna al atributo, también a través de `Objects.requireNonNull`, `copyOf`, un operador condicional o el constructor de una clase externa al proyecto (`new ArrayList<>(libros)`), o se le incorpora mediante `add`, `addAll`, `addFirst`, `addLast`, `offer`, `offerFirst`, `offerLast`, `push`, `put`, `putIfAbsent` o `set`. Consultar o eliminar (`contains`, `remove`) no cuenta como recibir.
+
+| Lo que se observa en el código | Ejemplo | Resultado |
+|--------------------------------|---------|-----------|
+| Se crea con `new` y no se recibe de fuera | `private FichaSocio ficha = new FichaSocio();` | Composición |
+| Se crea con `new` dentro del propietario a partir de datos simples | `sesiones.add(new Sesion(texto));` | Composición |
+| Se crea con `new` y además se recibe por parámetro | `ficha = new FichaSocio();` y `this.ficha = ficha;` | Asociación |
+| Solo se recibe por parámetro | `void setFicha(FichaSocio ficha) { this.ficha = ficha; }` | Asociación |
+
+Solo cuenta el tipo que se instancia, no sus argumentos genéricos: `new ArrayList<Libro>()` crea la lista, no libros, y por sí solo da una asociación.
+
+Si el tipo referenciado es una enumeración, la relación es siempre de asociación.
+
+Cada relación por atributo incluye además un nivel de confianza (`confidence`) y la evidencia observada (`evidence`):
+
+| Situación | Tipo de relación | Confianza |
+|-----------|------------------|-----------|
+| Creación con `new` sin recepción desde fuera | Composición | `HIGH` |
+| Creación con `new` y también recepción por parámetro | Asociación | `LOW` |
+| No se detecta creación, o el destino es una enumeración | Asociación | `LOW` |
+
+La evidencia registra si hay creación con `new`, asignación desde un parámetro, inicialización en la declaración y asignación mediante un método *setter* público. **Solo los dos primeros indicios deciden el tipo de relación**. La herencia y la realización no siguen este criterio: se obtienen directamente de las declaraciones `extends` e `implements`.
+
+**Limitaciones.** Se trata de un análisis estático sintáctico que no ejecuta el programa ni sigue el ciclo de vida de los objetos:
+
+- No detecta como composición los objetos creados en otra clase o mediante métodos fábrica, aunque conceptualmente pertenezcan al propietario.
+- Propone asociación para composiciones legítimas que también admiten el objeto desde fuera.
+- El seguimiento de variables locales es limitado: considera su valor inicial y los alias simples, no las asignaciones posteriores.
+- No detecta la recepción cuando los elementos de un parámetro se recorren para añadirlos uno a uno (`for`, `forEach`), ni considera que un *getter* entregue la referencia al exterior.
+- Basta con que la expresión asignada al atributo, o pasada en una llamada sobre él, contenga un `new` del tipo destino. Por ejemplo, `this.ficha = buscar(new FichaSocio())` se interpreta como composición aunque `buscar` devuelva otro objeto.
+
+##### Revisión del tipo de relación antes de generar el CRUD
+
+El tipo inferido es una propuesta que se puede cambiar antes de generar el CRUD. Cuando el tipo extraído del código difiere del indicado en el modelo del enunciado (entre asociación, agregación y composición), la validación no lo considera un error definitivo: lo marca como pendiente y, en la revisión del modelo CRUD, el docente elige cuál de los dos se aplica. Esa decisión se refleja en el diagrama y se guarda con la revisión, sin modificar los modelos extraídos. Si ambos modelos coinciden no se plantea la elección; para cambiarlo, se corrige el modelo del enunciado en su paso de revisión y se vuelve a validar.
 
 Para las relaciones por atributo, el extractor también estima la multiplicidad. Una colección reconocida o un array da lugar a `0..*`. Para una referencia individual, como `Libro libro`, la multiplicidad es `0..1` por defecto y se propone `1` si se detecta que un constructor asigna al atributo una referencia recibida como parámetro. Estas multiplicidades describen lo que el extractor deduce de la declaración y de las asignaciones; no son restricciones que compruebe en tiempo de ejecución.
 
@@ -2001,6 +2045,31 @@ La selección del texto en esta vía conserva el contexto de la práctica; no im
 Las dos vías muestran el resultado en `JsonEditorViewer`, en modo de solo lectura en el paso de obtención y con edición en el paso «Revisar modelo». El editor permite alternar entre árbol y texto. Al pulsar «Confirmar modelo», la aplicación deserializa el JSON editado y guarda una copia revisada, sin sobrescribir el archivo original. Solo entonces se habilita el diagrama y el modelo confirmado se ofrece como referencia para la validación.
 
 Los cambios en el prompt o en el LLM invalidan los resultados generados a partir de esas entradas, pero no un modelo cargado desde un archivo local ni su revisión. Cambiar el texto del enunciado sí invalida el modelo asociado, para evitar conservar una referencia de otra práctica. La distinción entre ambos orígenes se mantiene en el contexto persistente del docente (apartado 7.7).
+
+#### 7.3.4. Determinación del tipo de relación desde el enunciado
+
+A diferencia del análisis del código (apartado 7.2.2), en el enunciado no hay instrucciones `new` que observar: el tipo de relación se decide por **lo que declara el texto**. El LLM aplica las reglas incluidas en el prompt:
+
+| Lo que indica el enunciado | Tipo de relación |
+|----------------------------|------------------|
+| Declara que la relación es de composición. Si una sección la anuncia, se aplica a las relaciones concretas que enumera, aunque no se repita el término. | Composición |
+| Declara expresamente que es de agregación. | Agregación |
+| El destino es una enumeración. | Asociación |
+| Cualquier otra referencia a una clase del proyecto. | Asociación; si la semántica es dudosa, con confianza `LOW` y un aviso `AMBIGUO` |
+
+La confianza es `HIGH` cuando el texto declara la semántica, `MEDIUM` cuando se deduce de un ejemplo y `LOW` cuando es dudosa.
+
+**Ejemplo (práctica del gimnasio).** Las tres relaciones por atributo se obtienen como composición porque el enunciado las denomina así:
+
+| Relación | Texto del enunciado |
+|----------|---------------------|
+| `Socio → FichaSocio` | «encapsular la ficha como una clase independiente y relacionarla con el socio mediante composición» |
+| `Socio → Sesion` | «Se trata de relaciones de composición dado que las sesiones forman parte del socio como uno de sus atributos» |
+| `MiGym → Socio` | «Lo mismo para el problema de composición entre MiGym y Socio» |
+
+**Diferencia con el criterio UML.** Este enunciado emplea «composición» en un sentido amplio, el de que un objeto tenga como atributo otros objetos, y la menciona incluso para atributos de tipo `Date` o `String`. En UML, la composición implica además que la parte depende del todo. El modelo del enunciado refleja lo que declara el texto, por lo que puede diferir del modelo extraído del código, que sigue un criterio conservador: si en la solución la ficha, las sesiones o los socios se reciben también desde fuera de su propietario, la relación se extrae como asociación. En ese caso la validación pide al docente que elija el tipo en la revisión del modelo CRUD, antes de generarlo (apartado 7.2.2).
+
+Estas reglas son instrucciones al LLM, no un algoritmo determinista: la respuesta puede no respetarlas y el docente debe revisarla antes de confirmar el modelo.
 
 ### 7.4. Validación de modelos
 
