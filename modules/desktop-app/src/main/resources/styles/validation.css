@@ -11,6 +11,11 @@
     -fx-font-size: 17px;
 }
 
+#crud-review-content .crud-confirmation-explanation {
+    -fx-font-size: 14px;
+    -fx-text-fill: #344a42;
+}
+
 #crud-review-content .model-validation-pending-badge {
     -fx-font-size: 12px;
 }

@@ -322,6 +322,7 @@ public class CrudSection extends Section {
         for (JsonNode confirmation : confirmations) {
             String type = confirmation.path("type").asText();
             String description;
+            String explanation = null;
             List<String> options = new ArrayList<>();
             if ("RELATIONSHIP_KIND".equals(type)) {
                 String from = confirmation.path("from").asText();
@@ -340,6 +341,7 @@ public class CrudSection extends Section {
                         options.add(value);
                     }
                 }
+                explanation = relationshipExplanation(confirmation, options);
             } else if ("MANAGER_SELECTION".equals(type)) {
                 description = "Selecciona la clase gestora que utilizará el CRUD. Enunciado: "
                         + confirmation.path("expectedManagerId").asText("sin especificar")
@@ -379,9 +381,46 @@ public class CrudSection extends Section {
                 updateSave();
             });
             choices.add(new Choice(confirmation.deepCopy(), selector));
-            content.getChildren().add(UiComponents.surface(new VBox(8, label, selector)));
+            VBox confirmationCard = new VBox(8, label);
+            if (explanation != null) {
+                Label explanationLabel = UiComponents.label(explanation,
+                        List.of("crud-confirmation-explanation", "text-muted"));
+                explanationLabel.setId("crud-confirmation-" + index + "-explanation");
+                explanationLabel.setWrapText(true);
+                explanationLabel.setMaxWidth(Double.MAX_VALUE);
+                confirmationCard.getChildren().add(explanationLabel);
+            }
+            confirmationCard.getChildren().add(selector);
+            content.getChildren().add(UiComponents.surface(confirmationCard));
             index++;
         }
+    }
+
+    private static String relationshipExplanation(JsonNode confirmation, List<String> options) {
+        String expected = confirmation.path("expectedKind").asText();
+        String inferred = confirmation.path("inferredKind").asText();
+        StringBuilder explanation = new StringBuilder("El enunciado indica ")
+                .append(optionName(expected))
+                .append(", pero el código se ha inferido como ")
+                .append(optionName(inferred))
+                .append(". Esta diferencia importa porque define la propiedad y el ciclo de vida de los objetos relacionados.");
+        for (String option : options) {
+            explanation.append("\n")
+                    .append(optionName(option))
+                    .append(": ")
+                    .append(relationshipEffect(option));
+        }
+        explanation.append("\nLa elección se reflejará en el diagrama y determinará el alcance del borrado en cascada en la simulación CRUD. Elige la semántica que corresponda al dominio.");
+        return explanation.toString();
+    }
+
+    private static String relationshipEffect(String kind) {
+        return switch (kind) {
+            case "ASSOCIATION" -> "solo establece un vínculo: borrar un extremo no elimina en cascada el objeto del otro.";
+            case "COMPOSITION" -> "expresa propiedad fuerte: al borrar el objeto contenedor, también se eliminan sus partes; referencias externas pueden impedirlo.";
+            case "AGGREGATION" -> "es una relación todo-parte débil: las partes conservan su independencia y no se eliminan al borrar el todo.";
+            default -> "";
+        };
     }
 
     /** Refleja en el diagrama las decisiones elegidas, sin modificar el archivo del modelo. */

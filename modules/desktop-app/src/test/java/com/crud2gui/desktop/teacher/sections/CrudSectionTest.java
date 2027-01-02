@@ -54,9 +54,15 @@ class CrudSectionTest {
             assertFalse(section.lookup("#crud-validation-gate").isVisible());
             @SuppressWarnings("unchecked")
             ComboBox<String> relationship = (ComboBox<String>) section.lookup("#crud-confirmation-0");
+            Label relationshipExplanation = (Label) section.lookup("#crud-confirmation-0-explanation");
             @SuppressWarnings("unchecked")
             ComboBox<String> manager = (ComboBox<String>) section.lookup("#crud-confirmation-1");
             assertEquals(java.util.List.of("ASSOCIATION", "COMPOSITION"), relationship.getItems());
+            assertTrue(relationshipExplanation.getText().contains("enunciado indica Composición"));
+            assertTrue(relationshipExplanation.getText().contains("código se ha inferido como Asociación"));
+            assertTrue(relationshipExplanation.getText().contains("propiedad fuerte"));
+            assertTrue(relationshipExplanation.getText().contains("borrar un extremo no elimina en cascada"));
+            assertTrue(relationshipExplanation.getText().contains("borrado en cascada en la simulación CRUD"));
             relationship.setValue("COMPOSITION");
             assertTrue(save.isDisabled());
             manager.setValue("demo.Owner");
