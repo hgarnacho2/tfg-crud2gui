@@ -1,6 +1,9 @@
 package com.crud2gui.desktop.teacher.sections;
 
 import com.crud2gui.common.path.OutputDirectoryResolver;
+import com.crud2gui.crud.runtime.CrudRuntime;
+import com.crud2gui.crud.runtime.LocalCrudRuntime;
+import com.crud2gui.desktop.crud.CrudSimulationView;
 import com.crud2gui.desktop.ui.ClassDiagramView;
 import com.crud2gui.desktop.ui.Section;
 import com.crud2gui.desktop.ui.UiComponents;
@@ -20,6 +23,7 @@ import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
+import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.util.StringConverter;
@@ -31,41 +35,161 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
-/** Primer paso del CRUD: revisión del modelo Java validado y sus decisiones pendientes. */
+/** Sección CRUD: revisión del modelo Java validado y simulación con el código del alumno. */
 public class CrudSection extends Section {
+    /** Lector y escritor de los informes y las revisiones. */
     private static final ObjectMapper JSON = new ObjectMapper();
+    /** Contexto de trabajo del usuario; {@code null} si la sección no tiene ninguno. */
     private final WorkflowContext workflow;
+    /** Carpeta donde se guardan las revisiones. */
     private final Path outputDirectory;
+    /** Mensaje que explica por qué no se puede revisar el modelo. */
     private final Label gate = UiComponents.statusLabel("crud-validation-gate");
+    /** Estado de la revisión y de su guardado. */
     private final Label status = UiComponents.statusLabel("crud-review-status");
+    /** Panel del paso de revisión. */
     private final VBox content = new VBox(16);
+    /** Confirmaciones del informe con su selector. */
     private final List<Choice> choices = new ArrayList<>();
+    /** Informe de validación cargado; {@code null} si no hay ninguno. */
     private Path reportPath;
+    /** Huella del informe en el momento de cargarlo. */
     private String reportHash;
+    /** Botón de guardado; {@code null} mientras no haya un modelo cargado. */
     private Button save;
+    /** Panel del paso de simulación. */
+    private final VBox simulation = new VBox(12);
+    /** Botones de los dos pasos. */
+    private final List<Button> steps;
+    /** Modelo Java en revisión. */
+    private ProjectModel model;
+    /** Clase gestora detectada, usada si no se elige otra. */
+    private String detectedManager;
+    /** Ejecutor de la simulación abierta; {@code null} si no hay ninguna. */
+    private CrudRuntime runtime;
+    /** Identifica las entradas de la simulación, para reiniciarla solo si cambian. */
+    private String simulationKey;
 
+    /** Crea la sección sin contexto de trabajo. */
     public CrudSection() {
         this(null);
     }
 
+    /**
+     * Crea la sección, con las revisiones en {@code data/10-model-crud-review}.
+     *
+     * @param workflow contexto de trabajo del usuario; puede ser {@code null}
+     */
     public CrudSection(WorkflowContext workflow) {
         this(workflow, OutputDirectoryResolver.resolve(Path.of(System.getProperty("user.dir")),
                 root -> Files.isDirectory(root.resolve("modules").resolve("desktop-app")),
                 Path.of("data", "10-model-crud-review"), null));
     }
 
+    /**
+     * Crea la sección indicando la carpeta de las revisiones.
+     *
+     * @param workflow contexto de trabajo del usuario; puede ser {@code null}
+     * @param outputDirectory carpeta donde guardar las revisiones
+     */
     CrudSection(WorkflowContext workflow, Path outputDirectory) {
         super("CRUD", "CRUD", "Revisa el modelo validado y confirma las decisiones necesarias.");
         this.workflow = workflow;
         this.outputDirectory = Objects.requireNonNull(outputDirectory).toAbsolutePath().normalize();
         Button step = UiComponents.stepButton(0, "REVISAR MODELO CRUD", "Diagrama y decisiones", ignored -> { });
         step.setId("crud-step-review");
-        step.pseudoClassStateChanged(SELECTED, true);
         step.setMaxWidth(Region.USE_PREF_SIZE);
+        step.setOnAction(event -> showStep(0));
+        Button simulate = UiComponents.stepButton(1, "SIMULAR CRUD", "Crear y manipular objetos", ignored -> { });
+        simulate.setId("crud-step-simulation");
+        simulate.setMaxWidth(Region.USE_PREF_SIZE);
+        simulate.setOnAction(event -> openSimulation());
+        steps = List.of(step, simulate);
         content.setId("crud-review-content");
-        getChildren().addAll(step, gate, content);
+        simulation.setId("crud-simulation-content");
+        getChildren().addAll(new HBox(12, step, simulate), gate, content, simulation);
+        showStep(0);
         refresh();
+    }
+
+    /**
+     * Muestra el panel de un paso y oculta el otro.
+     *
+     * @param index 0 para la revisión, 1 para la simulación
+     */
+    private void showStep(int index) {
+        showStepPanels(List.of(content, simulation), steps, index);
+    }
+
+    /** Habilita la simulación solo con un modelo cargado y listo para CRUD. */
+    private void updateSteps() {
+        ValidationStatus validation = workflow == null ? null : workflow.getValidationStatus();
+        steps.get(1).setDisable(model == null || validation != ValidationStatus.READY_FOR_CRUD
+                && validation != ValidationStatus.CRUD_REVIEW_COMPLETE);
+    }
+
+    /** Compila el código del alumno y abre el explorador; reutiliza la simulación si nada ha cambiado. */
+    private void openSimulation() {
+        refresh();
+        if (steps.get(1).isDisabled()) {
+            return;
+        }
+        showStep(1);
+        Set<String> compositions = reviewedRelations().stream()
+                .filter(relation -> relation.kind() == RelationKind.COMPOSITION && relation.via() != null)
+                .map(relation -> relation.from().replace('$', '.') + "#" + relation.via())
+                .collect(Collectors.toSet());
+        String manager = reviewedManager();
+        String key = reportHash + compositions + manager;
+        if (!key.equals(simulationKey)) {
+            startSimulation(key, compositions, manager);
+        }
+    }
+
+    /**
+     * Cierra la simulación anterior y compila el código en segundo plano.
+     *
+     * @param key identificador de las entradas; descarta cargas que hayan quedado obsoletas
+     * @param compositions atributos de composición, como {@code paquete.Clase#atributo}
+     * @param manager identificador de la clase gestora; puede ser {@code null}
+     */
+    private void startSimulation(String key, Set<String> compositions, String manager) {
+        closeSimulation();
+        simulationKey = key;
+        Path sources = workflow.getSelectedCodeFolder();
+        ProjectModel reviewed = model;
+        simulation.getChildren().setAll(UiComponents.mutedText("Compilando el código…"));
+        runTask(() -> new LocalCrudRuntime(sources, compositions), loaded -> {
+            if (!key.equals(simulationKey)) {
+                loaded.close();
+                return;
+            }
+            runtime = loaded;
+            Button restart = UiComponents.actionButton("Reiniciar simulación", List.of("statement-select"),
+                    () -> startSimulation(key, compositions, manager));
+            restart.setId("crud-restart");
+            simulation.getChildren().setAll(restart, new CrudSimulationView(loaded, reviewed, manager));
+        }, failure -> {
+            simulationKey = null;
+            Label error = UiComponents.label("No se puede iniciar la simulación: " + failure.getMessage(),
+                    List.of("model-validation-finding-message"));
+            error.setId("crud-simulation-error");
+            error.setWrapText(true);
+            simulation.getChildren().setAll(error);
+        }, () -> { });
+    }
+
+    /** Libera el ejecutor y vacía el panel de simulación. */
+    private void closeSimulation() {
+        if (runtime != null) {
+            runtime.close();
+            runtime = null;
+        }
+        simulationKey = null;
+        simulation.getChildren().clear();
     }
 
     /** Vuelve a verificar el informe y su procedencia al entrar en la sección. */
@@ -86,6 +210,10 @@ public class CrudSection extends Section {
         reportPath = null;
         reportHash = null;
         save = null;
+        model = null;
+        closeSimulation();
+        showStep(0);
+        updateSteps();
         ValidationStatus validation = workflow == null ? ValidationStatus.NOT_VALIDATED
                 : workflow.getValidationStatus();
         if (!canReview(validation)) {
@@ -135,23 +263,33 @@ public class CrudSection extends Section {
                     diagramScroll, diagram.relationshipLegend(),
                     UiComponents.label("Cuestiones pendientes de confirmar", List.of("validation-block-title")));
             addConfirmations(report.path("crudConfirmations"), model);
-            String detectedManager = diagram.getManagerTypeId();
+            this.model = model;
+            detectedManager = diagram.getManagerTypeId();
             choices.forEach(choice -> choice.selector().valueProperty().addListener(
-                    (observable, previous, current) -> showDecisions(diagram, model, detectedManager)));
+                    (observable, previous, current) -> showDecisions(diagram)));
             save = UiComponents.actionButton("Guardar revisión", List.of("statement-select"), this::save);
             save.setId("crud-save-review");
             status.setText("");
             content.getChildren().addAll(save, status);
             restore();
             updateSave();
+            updateSteps();
         } catch (IOException | RuntimeException exception) {
             logger.warn("CRUD_REVIEW_LOAD_ERROR | No se pudo cargar la revisión.", exception);
             content.getChildren().clear();
+            model = null;
+            updateSteps();
             showStatus(gate, "No se puede cargar el modelo validado: " + exception.getMessage()
                     + ". Vuelve a extraer y validar.", true);
         }
     }
 
+    /**
+     * Crea la tarjeta con el nombre y la carpeta del modelo.
+     *
+     * @param modelPath fichero JSON del modelo Java
+     * @return tarjeta lista para mostrar
+     */
     private static VBox modelCard(Path modelPath) {
         Label filename = UiComponents.labelWithGraphic(modelPath.getFileName().toString(),
                 List.of("statement-file-name"),
@@ -167,6 +305,14 @@ public class CrudSection extends Section {
         return card;
     }
 
+    /**
+     * Añade un selector por cada confirmación pendiente; las de tipo desconocido quedan
+     * deshabilitadas e impiden guardar.
+     *
+     * @param confirmations lista {@code crudConfirmations} del informe
+     * @param model modelo Java, del que salen las posibles clases gestoras
+     * @throws IOException si una confirmación está incompleta o no tiene opciones válidas
+     */
     private void addConfirmations(JsonNode confirmations, ProjectModel model) throws IOException {
         if (confirmations.isEmpty()) {
             content.getChildren().add(UiComponents.mutedText("No hay cuestiones pendientes de confirmar."));
@@ -239,38 +385,74 @@ public class CrudSection extends Section {
     }
 
     /** Refleja en el diagrama las decisiones elegidas, sin modificar el archivo del modelo. */
-    private void showDecisions(ClassDiagramView diagram, ProjectModel model, String detectedManager) {
+    private void showDecisions(ClassDiagramView diagram) {
+        diagram.updateModel(new ProjectModel(model.schemaVersion(), model.expectedManagerId(), model.source(),
+                model.types(), reviewedRelations(), model.analysis()), reviewedManager());
+    }
+
+    /**
+     * Aplica los tipos de relación elegidos a las relaciones del modelo.
+     *
+     * @return copia de las relaciones con las decisiones aplicadas
+     */
+    private List<Relation> reviewedRelations() {
         List<Relation> relations = new ArrayList<>(model.relations());
-        String manager = detectedManager;
         for (Choice choice : choices) {
             String selected = choice.selector().getValue();
-            if (selected == null) {
-                continue;
-            }
             JsonNode confirmation = choice.confirmation();
-            if ("MANAGER_SELECTION".equals(confirmation.path("type").asText())) {
-                manager = selected;
-            } else if ("RELATIONSHIP_KIND".equals(confirmation.path("type").asText())) {
+            if (selected != null && "RELATIONSHIP_KIND".equals(confirmation.path("type").asText())) {
                 relations.replaceAll(relation -> matches(relation, confirmation)
                         ? new Relation(RelationKind.valueOf(selected), relation.from(), relation.to(),
                                 relation.via(), relation.multiplicity(), relation.confidence(), relation.evidence())
                         : relation);
             }
         }
-        diagram.updateModel(new ProjectModel(model.schemaVersion(), model.expectedManagerId(), model.source(),
-                model.types(), relations, model.analysis()), manager);
+        return relations;
     }
 
+    /**
+     * Obtiene la clase gestora que se usará.
+     *
+     * @return la elegida en la revisión o, si no hay elección, la detectada
+     */
+    private String reviewedManager() {
+        return choices.stream()
+                .filter(choice -> "MANAGER_SELECTION".equals(choice.confirmation().path("type").asText()))
+                .map(choice -> choice.selector().getValue())
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(detectedManager);
+    }
+
+    /**
+     * Comprueba si una confirmación se refiere a una relación, comparando nombres simples.
+     *
+     * @param relation relación del modelo
+     * @param confirmation confirmación del informe
+     * @return {@code true} si coinciden origen, destino y atributo
+     */
     private static boolean matches(Relation relation, JsonNode confirmation) {
         return simpleName(relation.from()).equals(simpleName(confirmation.path("from").asText()))
                 && simpleName(relation.to()).equals(simpleName(confirmation.path("to").asText()))
                 && confirmation.path("via").asText().equals(relation.via());
     }
 
+    /**
+     * Quita el paquete y la clase contenedora de un identificador.
+     *
+     * @param id identificador de un tipo; puede ser {@code null}
+     * @return nombre simple, o cadena vacía
+     */
     private static String simpleName(String id) {
         return id == null ? "" : id.substring(Math.max(id.lastIndexOf('.'), id.lastIndexOf('$')) + 1);
     }
 
+    /**
+     * Traduce un tipo de relación para mostrarlo.
+     *
+     * @param value nombre del tipo de relación u otra opción
+     * @return nombre en español, o el mismo valor si no es un tipo de relación
+     */
     private static String optionName(String value) {
         return switch (value) {
             case "ASSOCIATION" -> "Asociación";
@@ -280,11 +462,22 @@ public class CrudSection extends Section {
         };
     }
 
+    /**
+     * Indica si un estado de validación permite revisar el modelo.
+     *
+     * @param validation estado de la validación
+     * @return {@code true} si está listo, pendiente de revisión o ya revisado
+     */
     private static boolean canReview(ValidationStatus validation) {
         return validation == ValidationStatus.READY_FOR_CRUD || validation == ValidationStatus.PENDING_REVIEW
                 || validation == ValidationStatus.CRUD_REVIEW_COMPLETE;
     }
 
+    /**
+     * Recupera la última revisión guardada si no ha cambiado y corresponde al informe actual.
+     *
+     * @throws IOException si no se puede acceder al contexto o a la revisión
+     */
     private void restore() throws IOException {
         Path file = workflow.getRecordedCrudReview();
         if (file == null) {
@@ -332,6 +525,13 @@ public class CrudSection extends Section {
         showStatus(status, "Revisión recuperada: " + file, false);
     }
 
+    /**
+     * Compara la huella de una revisión con la registrada y avisa si no coinciden.
+     *
+     * @param file fichero de la revisión
+     * @return {@code true} si coinciden
+     * @throws IOException si no se puede leer el fichero
+     */
     private boolean hasExpectedReviewHash(Path file) throws IOException {
         String expected = workflow.getFileHash(file);
         if (expected == null || !expected.equals(WorkflowFileHashes.calculate(file))) {
@@ -342,6 +542,11 @@ public class CrudSection extends Section {
         return true;
     }
 
+    /**
+     * Genera la ruta de una revisión nueva a partir del nombre del informe.
+     *
+     * @return ruta que no sobrescribe revisiones anteriores
+     */
     private Path nextReviewPath() {
         String reportName = reportPath.getFileName().toString();
         int extension = reportName.lastIndexOf('.');
@@ -355,12 +560,17 @@ public class CrudSection extends Section {
         return uniqueOutputPath(outputDirectory.resolve(name + "-crud.json"));
     }
 
+    /** Habilita el guardado solo cuando todas las decisiones tienen valor. */
     private void updateSave() {
         if (save != null) {
             save.setDisable(choices.stream().anyMatch(choice -> choice.selector().getValue() == null));
         }
     }
 
+    /**
+     * Guarda las decisiones en un fichero nuevo y lo registra en el contexto, comprobando antes y
+     * después de escribir que la validación no haya cambiado. Los errores se muestran en pantalla.
+     */
     private void save() {
         Path temporary = null;
         Path saved = null;
@@ -400,6 +610,7 @@ public class CrudSection extends Section {
             Files.move(temporary, target);
             saved = target;
             workflow.recordCrudReview(saved);
+            updateSteps();
             showStatus(status, "Revisión guardada: " + saved, false);
         } catch (IOException | RuntimeException exception) {
             logger.error("CRUD_REVIEW_SAVE_ERROR | No se pudo guardar la revisión.", exception);
@@ -417,5 +628,11 @@ public class CrudSection extends Section {
         }
     }
 
+    /**
+     * Confirmación pendiente y el control donde se decide.
+     *
+     * @param confirmation confirmación tal como figura en el informe
+     * @param selector desplegable con las opciones
+     */
     private record Choice(JsonNode confirmation, ComboBox<String> selector) { }
 }

@@ -21,6 +21,11 @@
   <dependencies>
     <dependency>
       <groupId>com.crud2gui</groupId>
+      <artifactId>crud2gui-crud</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.crud2gui</groupId>
       <artifactId>crud2gui-model</artifactId>
       <version>${project.version}</version>
     </dependency>

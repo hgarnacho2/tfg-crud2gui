@@ -48,6 +48,7 @@ class CrudSectionTest {
             assertNotNull(((javafx.scene.control.ScrollPane) section.lookup("#crud-diagram-scroll")).getContent());
             Button save = (Button) section.lookup("#crud-save-review");
             assertTrue(save.isDisabled());
+            assertTrue(section.lookup("#crud-step-simulation").isDisabled());
             assertEquals(fixture.workflow.getSelectedJavaModel().getFileName().toString(),
                     ((Label) section.lookup("#crud-model-filename")).getText());
             assertFalse(section.lookup("#crud-validation-gate").isVisible());
@@ -61,6 +62,7 @@ class CrudSectionTest {
             manager.setValue("demo.Owner");
             assertFalse(save.isDisabled());
             save.fire();
+            assertFalse(section.lookup("#crud-step-simulation").isDisabled());
             assertTrue(((Label) section.lookup("#crud-review-status")).getText().            contains("guardada"));
             relationship.setValue("ASSOCIATION");
             assertTrue(((Label) section.lookup("#crud-review-status")).getText().contains("sin guardar"));

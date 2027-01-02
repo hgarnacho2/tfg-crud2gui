@@ -1,0 +1,17 @@
+com\crud2gui\crud\runtime\LocalCrudRuntime.class
+com\crud2gui\crud\runtime\CrudRuntime$Element.class
+com\crud2gui\crud\runtime\CrudRuntime$ObjectState.class
+com\crud2gui\crud\runtime\CrudRuntime$Argument.class
+com\crud2gui\crud\runtime\CrudRuntime$Operation.class
+com\crud2gui\crud\runtime\CrudRuntime$TypeDescriptor.class
+com\crud2gui\crud\runtime\CrudRuntime$ValueKind.class
+com\crud2gui\crud\runtime\LocalCrudRuntime$Router.class
+com\crud2gui\crud\runtime\LocalCrudRuntime$1.class
+com\crud2gui\crud\runtime\CrudRuntime$CallResult.class
+com\crud2gui\crud\runtime\CrudRuntime$Parameter.class
+com\crud2gui\crud\runtime\CrudRuntime$ValueType.class
+com\crud2gui\crud\runtime\CrudRuntime$FieldState.class
+com\crud2gui\crud\runtime\CrudRuntime$FieldDescriptor.class
+com\crud2gui\crud\CollectionMethods.class
+com\crud2gui\crud\runtime\LocalCrudRuntime$Invocation.class
+com\crud2gui\crud\runtime\CrudRuntime.class

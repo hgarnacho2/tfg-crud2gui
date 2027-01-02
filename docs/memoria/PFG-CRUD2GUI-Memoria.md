@@ -542,7 +542,7 @@ CRUD2GUI está organizado como un proyecto Maven multi-módulo que separa respon
 
 **8. `desktop-app` — Interfaz gráfica con JavaFX**
 - **Funcionalidad:** Orquesta el flujo de trabajo de usuario mediante paneles interactivos.
-- **Dependencias:** `common`, `authenticator`, `model`, `statement-text-extractor`, `statement-analyzer`, `java-model-extractor`, `model-validator`.
+- **Dependencias:** `common`, `authenticator`, `model`, `statement-text-extractor`, `statement-analyzer`, `java-model-extractor`, `model-validator`, `crud`.
 - **Responsabilidad:** 
   - Presentar interfaz gráfica con JavaFX.
   - Gestionar flujo de autenticación y autorización.
@@ -551,6 +551,13 @@ CRUD2GUI está organizado como un proyecto Maven multi-módulo que separa respon
   - Gestionar contexto de trabajo persistente del usuario.
 - **Entrada:** Acciones del usuario (clic, entrada de formulario, selección de fichero).
 - **Salida:** Interfaz actualizada, ficheros generados, reportes de validación.
+
+**9. `crud` — Simulación CRUD sobre el código Java**
+- **Funcionalidad:** Compila y carga los fuentes de una solución y opera con sus objetos; no depende de JavaFX.
+- **Dependencias:** `model`.
+- **Responsabilidad:** Crear objetos, consultar su estado, invocar métodos, eliminar referencias y reconocer los métodos que modifican cada colección.
+- **Entrada:** Carpeta de código Java y relaciones de composición revisadas.
+- **Salida:** Descripción de tipos, estado de los objetos y resultado de cada operación.
 
 #### 6.2.2. Topología de dependencias
 
@@ -568,6 +575,7 @@ graph TD
         C1["📄 statement-text-<br/>extractor<br/>PDF → Texto"]
         C2["🤖 statement-<br/>analyzer<br/>LLM<br/>Texto → Modelo"]
         C3["💻 java-model-<br/>extractor<br/>Código → Modelo"]
+        C4["🧩 crud<br/>Simulación de<br/>objetos"]
     end
     
     D["<b>⚙️ common</b><br/><small>Utilidades compartidas</small><br/>DotEnv • PdfTextExtractor • ..."]
@@ -578,6 +586,8 @@ graph TD
     A -->|orquesta| C1
     A -->|orquesta| C2
     A -->|orquesta| C3
+    A -->|orquesta| C4
+    C4 --> B2
     
     B1 --> D
     B2 --> D
@@ -620,6 +630,7 @@ graph TD
 | `java-model-extractor` | Ruta código Java | Instancias `Statement` | `common`, `model` |
 | `model-validator` | 2× instancias modelo | Reporte diferencias | `common`, `model` |
 | `desktop-app` | Acciones usuario | UI actualizada, ficheros | Todos menos sí mismo |
+| `crud` | Código Java, composiciones | Tipos, objetos y resultados | `model` |
 
 ### 6.3. Modelo de datos y flujos de información
 
@@ -2077,7 +2088,43 @@ El informe de validación contrasta la gestora esperada con la seleccionada en e
 
 ### 7.5. Aplicación de escritorio y simulación CRUD
 
-*Pendiente de desarrollar.*
+La sección CRUD de la aplicación tiene dos pasos: revisar el modelo (confirmar relaciones y clase gestora) y **simular el CRUD**. El segundo se habilita solo cuando la revisión está completa o el modelo ya estaba preparado.
+
+#### 7.5.1. Estrategia: ejecutar el código del alumno
+
+No se genera código fuente para cada solución. La aplicación compila los fuentes con `javax.tools`, los carga en un *class loader* propio y construye la interfaz en tiempo de ejecución. El modelo revisado aporta la semántica (gestora, composiciones, métodos que modifican colecciones) y el código aporta el comportamiento.
+
+Todo ello está en el módulo `crud`, separado de JavaFX. La interfaz `CrudRuntime` solo intercambia identificadores de objeto y valores simples; la implementación actual, `LocalCrudRuntime`, se ejecuta en el mismo proceso que la aplicación. Así podrá sustituirse por otra que ejecute el código en un proceso aparte sin rehacer las pantallas.
+
+**Los cambios de estado solo se hacen llamando a constructores y métodos del alumno.** La reflexión se usa únicamente para leer. Con ello se respetan sus validaciones: si un método rechaza un duplicado, la interfaz lo refleja.
+
+#### 7.5.2. Operaciones CRUD en la interfaz
+
+| Operación | Cómo se ofrece |
+|---|---|
+| Crear | «+ Crear» por cada clase instanciable; formulario generado a partir del constructor elegido. La gestora (★) aparece primero. |
+| Leer | Lista de objetos (`Usuario#1`) y panel con atributos, colecciones y enlaces para navegar entre objetos. |
+| Modificar | «Editar» en los atributos con setter (el resto, 🔒) y botones para invocar los métodos. |
+| Eliminar | Confirmación previa. Se rechaza si otros objetos referencian al eliminado; las partes de una composición se eliminan con el todo. |
+
+Un historial muestra cada operación, su resultado, las excepciones y la salida por consola.
+
+#### 7.5.3. Relaciones entre objetos
+
+- **0..1 o 1:** el formulario permite elegir un objeto compatible (incluidas subclases), crear uno nuevo o, si es opcional, dejarlo sin valor.
+- **Colecciones (0..N):** «Añadir» (objeto existente), «Crear y añadir» (a partir de sus datos) y «Quitar» por elemento.
+
+Los métodos de cada colección se identifican primero por la evidencia del modelo (llaman a `add` o `remove` sobre el atributo) y, en su defecto, por su nombre y parámetros. Un método que recibe un elemento junto a otros datos no se considera un alta. Si no se encuentra ninguno, la colección es de solo lectura; si un método se ejecuta sin cambiar nada (duplicado o elemento inexistente), se avisa.
+
+#### 7.5.4. Limitaciones
+
+- La eliminación es simulada: la aplicación descarta sus referencias, Java no destruye objetos explícitamente.
+- Cada operación tiene un límite de 5 segundos, pero un bucle infinito no puede interrumpirse desde el mismo proceso, y `System.exit` cerraría la aplicación. Solo debe ejecutarse código de confianza.
+- No hay aislamiento de seguridad ni entrada por teclado (`System.in` está vacío).
+- Requiere un JDK y que el código compile; no se admiten dependencias externas.
+- La identificación por nombres de los métodos de colección es heurística.
+
+Como trabajo futuro, se plantea ejecutar el código en un proceso Java sin interfaz gráfica, que permitiría detenerlo y reiniciarlo.
 
 ### 7.6. Implementación de la autenticación
 

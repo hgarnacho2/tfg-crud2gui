@@ -11,6 +11,7 @@
     <modules>
         <module>modules/common</module>
         <module>modules/authenticator</module>
+        <module>modules/crud</module>
         <module>modules/desktop-app</module>
         <module>modules/model</module>
         <module>modules/model-validator</module>

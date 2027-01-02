@@ -1,0 +1,56 @@
+/* Simulación CRUD: explorador, detalle del objeto e historial. */
+.crud-panel {
+    -fx-background-color: white;
+    -fx-background-radius: 10;
+    -fx-border-color: -fx-surface-border;
+    -fx-border-radius: 10;
+    -fx-padding: 14;
+}
+
+.crud-type-row,
+.crud-element {
+    -fx-alignment: center-left;
+}
+
+.crud-type-name,
+.crud-subtitle {
+    -fx-font-weight: bold;
+    -fx-text-fill: -fx-text-primary;
+}
+
+.crud-muted {
+    -fx-text-fill: -fx-text-muted;
+}
+
+.crud-warning {
+    -fx-text-fill: #8a5a00;
+}
+
+.crud-object {
+    -fx-alignment: center-left;
+    -fx-background-color: transparent;
+    -fx-cursor: hand;
+}
+
+.crud-object-selected {
+    -fx-background-color: -fx-app-mint;
+    -fx-font-weight: bold;
+}
+
+.crud-link {
+    -fx-background-color: transparent;
+    -fx-text-fill: -fx-brand-accent;
+    -fx-underline: true;
+    -fx-cursor: hand;
+    -fx-padding: 2 0 2 0;
+}
+
+.crud-collection {
+    -fx-border-color: -fx-border-subtle;
+    -fx-border-radius: 8;
+    -fx-padding: 10;
+}
+
+.crud-danger {
+    -fx-text-fill: #a4262c;
+}

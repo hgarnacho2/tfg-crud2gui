@@ -252,13 +252,38 @@ cambia a «Revisión CRUD completada». «Procedencia no verificada» exige volv
 Las decisiones se guardan mediante «Guardar revisión» en `data/10-model-crud-review`,
 en un JSON cuyo nombre deriva del informe de validación y termina en `-revisado-crud.json`.
 Cada guardado crea un archivo nuevo y registra su ruta y huella en el contexto de trabajo.
-La etapa CRUD del diagrama muestra el modelo revisado y avisa de que el CRUD aún no se ha
-generado. Conserva la huella y avisa si el modelo está modificado o no se puede cargar.
-Al volver a entrar solo se
-recupera si su huella, el informe y sus entradas siguen vigentes.
+La etapa CRUD del diagrama muestra el modelo revisado. Conserva la huella y avisa si el modelo
+está modificado o no se puede cargar. Al volver a entrar solo se recupera si su huella, el
+informe y sus entradas siguen vigentes.
 El informe original no se modifica. Si aparece una
 confirmación de tipo aún no compatible, se muestra y se impide guardar hasta que exista
-soporte para resolverla. Este paso no genera todavía el CRUD.
+soporte para resolverla.
+
+### Simular CRUD
+
+El segundo paso, «Simular CRUD», se habilita cuando la revisión está completa (o el modelo ya
+estaba listo para CRUD). Compila el código Java seleccionado y permite trabajar con objetos
+reales de sus clases:
+
+- A la izquierda, las clases instanciables (la gestora con ★ primero) con «+ Crear», y la lista
+  de objetos con identificador (`Usuario#1`). Si hay varios constructores se elige uno.
+- A la derecha, el estado del objeto seleccionado: atributos, colecciones, enlaces a los objetos
+  relacionados y botones para invocar sus métodos.
+- «Editar» aparece en los atributos con setter; el resto es de solo lectura (🔒). La aplicación
+  nunca modifica atributos por reflexión: todo cambio pasa por el código del alumno.
+- En relaciones 0..1 se elige un objeto compatible, se crea uno nuevo o se deja sin valor. En
+  colecciones hay «Añadir» (objeto existente), «Crear y añadir» y «Quitar», según los métodos
+  de la clase. Si no hay ninguno, la colección es de solo lectura.
+- «Eliminar objeto» pide confirmación, se rechaza si otros objetos lo referencian y arrastra las
+  partes de sus composiciones. La aplicación deja de conservar el objeto; Java no destruye
+  instancias explícitamente.
+- «Historial y consola» muestra cada operación, su resultado, las excepciones y la salida de
+  `System.out`. «Reiniciar simulación» descarta los objetos y vuelve a compilar.
+
+El código se ejecuta dentro del proceso de CRUD2GUI (módulo `crud`), con un límite de 5 segundos
+por operación. Un bucle que no termina no puede detenerse y obliga a reiniciar la simulación (puede
+requerir reiniciar la aplicación), y un `System.exit` cierra la aplicación: ejecuta solo código de
+confianza. Se necesita un JDK, no solo un JRE.
 
 ### Continuidad de los flujos docentes
 
@@ -322,10 +347,8 @@ contexto se vuelven a comprobar las huellas antes de permitir usar el modelo en 
 Los informes anteriores a esta comprobación, o los modelos seleccionados manualmente sin
 procedencia registrada, quedan pendientes de revisión.
 
-Esta comprobación asegura la identidad de las entradas estructurales; no compila ni ejecuta el
-código Java. Además, el flujo CRUD actual solo verifica y selecciona el modelo validado: el
-generador futuro deberá repetir la comprobación de vigencia inmediatamente antes de generar
-archivos.
+Esta comprobación asegura la identidad de las entradas estructurales; no verifica el
+comportamiento del código Java, que solo se compila y ejecuta en «Simular CRUD».
 
 En el detalle de relaciones, la insignia «Se confirmará al generar el CRUD» ajusta su ancho
 al contenido, manteniendo el ajuste de línea si falta espacio. Los hallazgos muestran el
